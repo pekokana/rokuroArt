@@ -1,0 +1,5 @@
+.godot/
+*.import
+# export_presets.cfg は分離設計の一部なのでコミットする（以前は除外していた）
+build/
+__pycache__/

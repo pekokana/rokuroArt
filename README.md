@@ -1,189 +1,106 @@
-# rokuroArt
+# ロクロアート（rokuroArt）
 
-**rokuroArt**は、**Godot 4.2.1**で開発された、回転する円盤上に線を描画するツールです。ユーザーはペンの設定やディスクの形状を変更しながら描画を行え、全ての操作を記録することができます。記録したデータはJSONファイルにエクスポート可能です。
+現実のロクロにペンで線や模様を書いて回すと、書いた絵が動いて見える。
+その楽しさをアプリにしたものがロクロアートです。
 
-**rokuroArt** is a disk-based drawing tool developed in **Godot 4.2.1**. Users can draw lines on a rotating disk, customize pen settings, and change disk shapes while recording all actions. The recorded data can be exported to a JSON file.
+回る盤面に描き、回転の減衰（摩擦で止まる／回し続ける）を設定し、
+丸以外の形も選び、音楽・背景画像・セリフと合わせて再生することで、
+一つの物語を作れます。作った作品は `.rokuro` パックにして配布できます。
 
----
+Godot 4.2+ / GDScript。
 
-## 特徴 / Features
+## エディタとプレイヤー
 
-- **円盤上に線を描画** - ユーザーは円盤を回転させながら線を描けます。
-- **ディスクの回転** - 矢印キーでディスクを回転させ、回転速度も調整可能。
-- **ペンの設定** - ペンの形状、サイズ、色を変更。
-- **ディスクの形状変更** - 複数のディスク形状から選択可能。
-- **アクションの記録** - すべての操作をJSON形式で記録。
+入口（メインメニュー）から分かれます。
 
----
+- **エディタ（作る）**: 描く・回す・記録する・パックに書き出す
+- **プレイヤー（見る）**: `.rokuro` パックを開いて再生する（シーク・速度変更対応）
+- **タイムライン編集（帯で編集）**: 盤面プレビュー＋トラック帯の専用画面。
+  範囲選択してコピー／切り取り／貼り付け／削除／ずらし、再生しながら追記
 
-- **Line Drawing on Disk** - Users can draw on a rotating disk.
-- **Disk Rotation** - Rotate the disk using arrow keys with adjustable speed.
-- **Pen Customization** - Change pen shape, size, and color.
-- **Disk Shape Customization** - Select from multiple disk shapes.
-- **Action Recording** - Record all actions and save them in JSON format.
+トラック・ペン道具・エフェクト・盤面の形はアプリ内プラグインとして
+登録制になっています（`plugins/`、作り方は
+[docs/plugin-guide.md](docs/plugin-guide.md)）。
+パックには必要なプラグインID（`required_plugins`）が記録されます。
 
----
+## 操作（エディタ）
 
-## セットアップ / Setup
+| 操作 | 動作 |
+|---|---|
+| 左ドラッグ（内側） | 盤面に描く（回転中でも描ける） |
+| 左ドラッグ（縁）/ 右ドラッグ | DJスクラッチ。擦って回し、離すと慣性で回る |
+| タッチ | 指1本で描く／縁を掴んでスクラッチ |
+| マウスホイール | 回転に勢いを与える |
+| ← / → キー | 回転に勢いを与える |
+| 盤面の形 | 丸・三角・四角・五角・六角・星 |
+| 盤面の色・縁の色 | カラーピッカーで変更 |
+| 盤面画像 | 画像をはめ込む（形で切り抜き、一緒に回る） |
+| 設定パネル | ☰ボタンで開閉（スマホでは最初から隠れる） |
+| 回転モード | 摩擦で減衰／一定量ずつ減衰／減衰なし／目標速度で回す |
+| ペン | 形（丸・四角・星・ハート・音符）・太さ・色、パレットプリセット |
+| 対称・レイヤー | 万華鏡ガイド（2/3/4/6/8分割）、レイヤー4枚＋表示切替、Undo/Redo |
+| BPM同期 | 曲のテンポに回転を合わせる（何拍で1回転か指定） |
+| 物語 | セリフ表示、背景画像、音楽の再生 |
+| タイムライン編集 | 範囲コピー/切り取り/貼り付け/削除/ずらし、プレビュー再生しながら追記 |
+| ループ | 一演奏終わったらループ（回数指定/無限）。プレビューでループ録音も |
+| リミックス | パックを開いて続きを描く。ライセンス/クレジット欄つき |
+| 書き出し | プレイヤーで連番PNG（縦動画用9:16）→ GIF/mp4変換 |
 
-1. **リポジトリをクローン** / **Clone the repository**:
-   ```bash
-   git clone https://github.com/pekokana/rokuroArt.git
-   cd rokuroArt
-   ```
+## 記録とパック配布
 
-2. **Godotでプロジェクトを開く** / **Open the project in Godot**:
-   - Godot 4.2.1を起動し、プロジェクトを選択して開きます。
-   - Launch Godot 4.2.1 and open the project.
+1. エディタで「記録開始」を押す。描画・回転・セリフ・背景・音楽が
+   タイムラインに記録される。
+2. 「記録終了」で `user://recordings/` に JSON が保存される。
+3. 「パック（.rokuro）を書き出す」で、設定・タイムライン・背景・音声を
+   1ファイルにまとめて書き出す。
+4. 受け取った人はプレイヤーでパックを開くだけで再生できる。
 
-3. **プロジェクトを実行** / **Run the project**:
-   - **再生ボタン**をクリックしてプロジェクトを実行します。
-   - Press the **Play** button in Godot to start the application.
+パック形式の詳細は [docs/pack-format.md](docs/pack-format.md)。
+操作説明書は [docs/manual.md](docs/manual.md)、
+アーティスト目線の拡張案は [docs/artist-ideas.md](docs/artist-ideas.md)、
+拡張の実装記録は [docs/extension-log.md](docs/extension-log.md)、
+ロードマップは [docs/extensions-roadmap.md](docs/extensions-roadmap.md)。
+エディタ／プレイヤーの分離設計とWeb書き出しは
+[docs/separation-and-web.md](docs/separation-and-web.md)、
+GitHub Pages 公開手順（編集機能だけ・LP＋`/app/`）は
+[docs/github-pages.md](docs/github-pages.md)。
+将来はアーティストの有料配布やマーケット販売も想定しています（未実装）。
 
----
+## 構成
 
-## 使い方 / Usage
-
-### 基本操作 / Basic Usage
-
-1. **円盤上に描画**:
-   - 矢印キーでディスクを回転させ、ドラッグして線を描画します。
-2. **ペン設定**:
-   - UIで**ペンの形状**、**サイズ**、**色**を調整します。
-3. **ディスク形状変更**:
-   - UIからディスクの形状を変更できます。
-
----
-
-1. **Draw on Disk**:
-   - Rotate the disk with arrow keys and drag to draw lines.
-2. **Customize Pen Settings**:
-   - Adjust **pen shape**, **size**, and **color** from the UI.
-3. **Change Disk Shape**:
-   - Select different disk shapes from the UI.
-
----
-
-### 記録 / Recording
-
-1. **記録の開始**:
-   - **「Start Recording」**ボタンをクリックして記録を開始します。
-   - 記録中にペンの設定、ディスクの形状、回転などの操作が保存されます。
-2. **記録の停止と保存**:
-   - もう一度**「Start Recording」**ボタンをクリックして記録を停止します。
-   - 記録データは自動的にJSONファイルに保存されます。
-
----
-
-1. **Start Recording**:
-   - Click the **Start Recording** button to begin recording.
-   - Actions such as pen settings, disk shape, and rotation are saved during recording.
-2. **Stop and Save Recording**:
-   - Click **Start Recording** again to stop recording.
-   - The recorded data is automatically saved to a JSON file.
-
----
-
-## JSON構造 / JSON Structure
-
-記録されたJSONファイルには、各操作が以下の形式で時系列で保存されます。
-
-The recorded JSON file stores each action chronologically in the following format:
-
-```json
-[
-    {
-        "type": "initial_state",
-        "time": 0,
-        "pen_color": "#ff0000",
-        "pen_shape": "circle",
-        "pen_size": 2,
-        "rotation_speed": 1.5
-    },
-    {
-        "type": "draw_line",
-        "time": 500,
-        "start": [0, 0],
-        "end": [10, 10],
-        "color": "#ff0000",
-        "size": 2
-    },
-    {
-        "type": "rotation_start",
-        "time": 1000,
-        "direction": "right",
-        "rotation_speed": 1.5
-    },
-    {
-        "type": "rotation_update",
-        "time": 1500,
-        "rotation": 0.5
-    },
-    {
-        "type": "rotation_stop",
-        "time": 2000,
-        "direction": "right",
-        "rotation": 0.5
-    }
-]
+```
+core/     回転物理・形状定義・タイムライン・パック入出力
+scenes/   メインメニュー / エディタ / プレイヤー / 共有盤面
+docs/     パック形式・設計メモ（旧バグと修正の一覧）
+tests/    GUTテスト（tests/gut/）とPython鏡写しテスト（tests/test_logic.py）
+addons/   GUT 9.3.0（テストフレームワーク）
+tools/    連番PNG→GIF変換
 ```
 
----
+## セットアップ
 
-## コード概要 / Code Overview
+1. Godot 4.2 以降でこのプロジェクトを開く
+2. 再生ボタンで実行。メインメニューからエディタ／プレイヤーを選ぶ
+3. 分離書き出しは `export_presets.cfg` の `Web Editor`（編集だけ）／
+   `Web Player`（再生だけ）。書き出しテンプレートが要る。
+   手順は [docs/github-pages.md](docs/github-pages.md)
 
-### Global.gd
+## テスト
 
-- **記録状態**を管理し、各アクションをイベントとして保存します。
-- 主な関数:
-  - `start_recording()`: 記録の開始。
-  - `stop_recording()`: 記録の終了とファイル保存。
-  - `add_event(event_type, params)`: タイムスタンプ付きでイベントを保存。
+```bash
+godot --headless --path . --import
+godot --headless --path . -s addons/gut/gut_cmdln.gd -gdir=res://tests/gut -gexit
+python3 -m unittest discover -s tests -v
+```
 
----
+詳細は [docs/test-automation.md](docs/test-automation.md)。
 
-- Manages the **recording state** and stores each action as an event.
-- Key Functions:
-  - `start_recording()`: Starts recording.
-  - `stop_recording()`: Stops recording and saves to file.
-  - `add_event(event_type, params)`: Adds an event with a timestamp.
+## ロードマップ
 
-### Disk.gd
+- Godot実機での操作感調整（スクラッチの掴み分け、描画の滑らかさ）
+- wav音声対応、ブラシ質感、筆圧ペン、複数盤面、ライブ演奏モード
+- パックの署名、マーケット（販売）への拡張
 
-- ディスクの**回転と形状の管理**を行います。
-- 矢印キー入力を処理し、回転イベント（`rotation_start`、`rotation_stop`、`rotation_update`）を記録します。
+## ライセンス
 
----
-
-- Manages **disk rotation and shape**.
-- Handles arrow key inputs and records rotation events (`rotation_start`, `rotation_stop`, `rotation_update`).
-
-### LineDrawer.gd
-
-- **描画アクション**を管理し、記録が有効な場合は描画イベントを保存します。
-
----
-
-- Manages **drawing actions** and logs drawing events when recording is active.
-
----
-
-## 改善案 / Future Improvements
-
-- **追加の形状サポート** - ペンとディスクにさらに多様な形状を追加。
-- **再生機能の追加** - 記録されたJSONファイルをもとに再現するリプレイ機能を実装。
-- **GIF/動画出力** - 描画内容をGIFや動画としてエクスポートする機能。
-
----
-
-- **Support for Additional Shapes** - Add more shapes for pen and disk.
-- **Replay Functionality** - Implement replay based on recorded JSON data.
-- **GIF/Video Export** - Add functionality to export drawing sessions as GIFs or videos.
-
----
-
-## ライセンス / License
-
-このプロジェクトはMITライセンスの下で公開されています。
-
-This project is licensed under the MIT License.
+MIT License

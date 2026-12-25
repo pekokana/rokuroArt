@@ -1,0 +1,779 @@
+extends Node2D
+
+## エディタ: 描く・回す・記録する・パックに書き出す。
+## 記録は user:// に保存する（旧コードの res://recording.json は
+## エクスポート版で書けなかった）。
+
+const MODE_LABELS := {"friction": "摩擦で減衰", "linear": "一定量ずつ減衰",
+	"none": "減衰なし", "target": "目標速度で回す"}
+
+var canvas: DiskCanvas
+var background_rect: TextureRect
+var dialogue_label: Label
+var status_label: Label
+var audio: AudioStreamPlayer
+
+var timeline := RokuroTimeline.new()
+var assets: Dictionary = {}  # 名前 -> PackedByteArray
+var recording: bool = false
+var record_start_msec: int = 0
+var record_button: Button
+var title_edit: LineEdit
+var author_edit: LineEdit
+var dialogue_edit: LineEdit
+var panel: PanelContainer
+var disk_image_asset: String = ""  # 盤面にはめ込み中の画像アセット名
+var license_edit: LineEdit
+var credit_edit: LineEdit
+var remix_of: String = ""
+var loop_enabled: bool = false
+var loop_count: int = 0
+var clipboard: Array = []
+var range_start_edit: SpinBox
+var range_end_edit: SpinBox
+var preview_playing: bool = false
+var preview_time: float = 0.0
+var preview_button: Button
+var _preview_next_event: int = 0
+const PALETTES := {
+	"標準": ["#000000", "#c0392b", "#2471a3", "#229954", "#f39c12"],
+	"和風": ["#1a2a4a", "#c73e3a", "#e8b4b8", "#7fb3b0", "#fdf6e3"],
+	"色覚配慮": ["#0072b2", "#e69f00", "#009e73", "#cc79a7", "#000000"],
+	"夜": ["#f5f5f5", "#bb86fc", "#03dac6", "#cf6679", "#3700b3"],
+}
+
+
+func _ready() -> void:
+	background_rect = TextureRect.new()
+	background_rect.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	background_rect.set_anchors_preset(Control.PRESET_FULL_RECT)
+	background_rect.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	background_rect.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_COVERED
+	add_child(background_rect)
+
+	canvas = DiskCanvas.new()
+	add_child(canvas)
+	_center_canvas()
+	get_viewport().size_changed.connect(_center_canvas)
+	canvas.stroke_finished.connect(_on_stroke_finished)
+	canvas.spin_impulse_applied.connect(_on_spin_impulse)
+	canvas.scratch_began.connect(func(angle: float) -> void:
+		_record("scratch_begin", {"angle": angle}))
+	canvas.scratch_sampled.connect(func(angle: float) -> void:
+		_record("scratch_sample", {"angle": snappedf(angle, 0.0001)}))
+	canvas.scratch_ended.connect(func(angle: float, velocity: float) -> void:
+		_record("scratch_end", {"angle": angle, "velocity": velocity}))
+	canvas.stroke_undone.connect(func() -> void: _record("undo_stroke"))
+	canvas.stroke_redone.connect(func(stroke: Dictionary) -> void:
+		_record("redo_stroke", _stroke_data(stroke)))
+
+	audio = AudioStreamPlayer.new()
+	add_child(audio)
+
+	dialogue_label = Label.new()
+	dialogue_label.set_anchors_preset(Control.PRESET_BOTTOM_WIDE)
+	dialogue_label.offset_left = 16
+	dialogue_label.offset_right = -16
+	dialogue_label.offset_top = -104
+	dialogue_label.offset_bottom = -44
+	dialogue_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	dialogue_label.add_theme_font_size_override("font_size", 28)
+	add_child(dialogue_label)
+
+	_build_panel()
+	if RokuroSession.has_work and timeline.events.is_empty():
+		assets = RokuroSession.assets.duplicate()
+		if timeline.load_dict(RokuroSession.timeline):
+			remix_of = str(RokuroSession.manifest.get("remix_of", ""))
+			_rebuild_preview(timeline.duration())
+			canvas.auto_step = true
+	_set_status("☰で設定パネル。左ドラッグで描画、右ドラッグで掴んで回す、ホイールで勢い、←→キーでも回転")
+
+
+## 盤面を画面中央へ。狭い画面（スマホ縦）では盤面も縮める。
+func _center_canvas() -> void:
+	var vp := get_viewport_rect().size
+	canvas.position = Vector2(vp.x / 2.0, vp.y / 2.0 - 20.0)
+	var fit := minf(vp.x, vp.y - 140.0) / 2.0 - 12.0
+	canvas.radius = clampf(fit, 110.0, 250.0)
+	canvas.queue_redraw()
+
+
+func _elapsed() -> float:
+	# プレビュー再生中はその時刻に追記する（オーバーダビング）
+	if preview_playing:
+		return preview_time
+	return float(Time.get_ticks_msec() - record_start_msec) / 1000.0
+
+
+func _stroke_data(stroke: Dictionary) -> Dictionary:
+	return {
+		"points": RokuroTimeline.points_to_json(stroke["points"]),
+		"color": RokuroTimeline.color_to_json(stroke["color"]),
+		"size": stroke["size"],
+		"pen_shape": stroke["pen_shape"],
+		"layer": int(stroke.get("layer", 0)),
+		"symmetry": int(stroke.get("symmetry", 1)),
+	}
+
+
+func _record(type: String, data: Dictionary = {}) -> void:
+	if recording:
+		timeline.add(type, _elapsed(), data)
+
+
+func _process(delta: float) -> void:
+	if preview_playing:
+		_advance_preview(delta)
+	if Input.is_action_just_pressed("ui_right"):
+		canvas.apply_impulse(1.5)
+	elif Input.is_action_just_pressed("ui_left"):
+		canvas.apply_impulse(-1.5)
+
+
+func _on_stroke_finished(stroke: Dictionary) -> void:
+	_record("stroke", _stroke_data(stroke))
+
+
+func _on_spin_impulse(delta_velocity: float) -> void:
+	_record("spin_impulse", {"delta_velocity": delta_velocity})
+
+
+func _physics_data() -> Dictionary:
+	return canvas.physics.to_dict()
+
+
+func _on_physics_changed() -> void:
+	_record("set_physics", _physics_data())
+
+
+func _toggle_recording() -> void:
+	if recording:
+		recording = false
+		record_button.text = "記録開始"
+		DirAccess.make_dir_recursive_absolute("user://recordings")
+		var path := "user://recordings/timeline_%d.json" % int(Time.get_unix_time_from_system())
+		var f := FileAccess.open(path, FileAccess.WRITE)
+		if f:
+			f.store_string(JSON.stringify(timeline.to_dict(), "  "))
+			f.close()
+		_set_status("記録終了: %dイベント、%.1f秒。保存先 %s" % [
+			timeline.events.size(), timeline.duration(), path])
+	else:
+		timeline.clear()
+		recording = true
+		record_start_msec = Time.get_ticks_msec()
+		_record("init", {"shape": canvas.shape, "physics": _physics_data(),
+			"disk_color": RokuroTimeline.color_to_json(canvas.disk_color),
+			"edge_color": RokuroTimeline.color_to_json(canvas.edge_color),
+			"disk_image": disk_image_asset})
+		record_button.text = "記録終了"
+		_set_status("記録中…描く・回す・セリフ・背景・音楽がタイムラインに入ります")
+
+
+func _export_pack(path: String) -> void:
+	if not path.ends_with(".rokuro"):
+		path += ".rokuro"
+	var manifest := {
+		"title": title_edit.text if title_edit.text != "" else "無題のロクロアート",
+		"author": author_edit.text,
+		"license": license_edit.text if license_edit.text != "" else "all-rights-reserved",
+		"credit": credit_edit.text,
+		"remix_of": remix_of,
+		"created": Time.get_datetime_string_from_system(),
+		"app_version": "2.0.0",
+		"duration": timeline.duration(),
+		"required_plugins": PluginRegistry.create_default() \
+			.required_for_events(timeline.events),
+		"settings": {"shape": canvas.shape, "radius": canvas.radius,
+			"physics": _physics_data(),
+			"disk_color": RokuroTimeline.color_to_json(canvas.disk_color),
+			"edge_color": RokuroTimeline.color_to_json(canvas.edge_color),
+			"disk_image": disk_image_asset,
+			"loop": {"enabled": loop_enabled, "count": loop_count}},
+	}
+	var err := RokuroPack.save_pack(path, manifest, timeline.to_dict(), assets)
+	if err == OK:
+		_set_status("パック書き出し完了: " + path)
+	else:
+		_set_status("パック書き出し失敗: error %d" % err)
+
+
+func _pick_file(filters: PackedStringArray, callback: Callable, save: bool = false) -> void:
+	var dialog := FileDialog.new()
+	dialog.access = FileDialog.ACCESS_FILESYSTEM
+	dialog.file_mode = FileDialog.FILE_MODE_SAVE_FILE if save else FileDialog.FILE_MODE_OPEN_FILE
+	dialog.filters = filters
+	dialog.file_selected.connect(func(path: String) -> void:
+		callback.call(path)
+		dialog.queue_free())
+	dialog.canceled.connect(dialog.queue_free)
+	add_child(dialog)
+	dialog.popup_centered(Vector2i(900, 600))
+
+
+func _load_asset(path: String) -> String:
+	var bytes := FileAccess.get_file_as_bytes(path)
+	var name := path.get_file()
+	assets[name] = bytes
+	return name
+
+
+func _set_background(path: String) -> void:
+	var name := _load_asset(path)
+	var tex := AssetLoader.texture_from_bytes(assets[name], name)
+	if tex:
+		background_rect.texture = tex
+		_record("background", {"asset": name})
+		_set_status("背景を設定: " + name)
+	else:
+		_set_status("背景画像を読み込めませんでした（png/jpg/webp対応）")
+
+
+func _set_disk_image(path: String) -> void:
+	var name := _load_asset(path)
+	var tex := AssetLoader.texture_from_bytes(assets[name], name)
+	if tex:
+		disk_image_asset = name
+		canvas.set_disk_image(tex)
+		_record("disk_image", {"asset": name})
+		_set_status("盤面に画像をはめ込み: " + name)
+	else:
+		_set_status("盤面画像を読み込めませんでした（png/jpg/webp対応）")
+
+
+func _clear_disk_image() -> void:
+	disk_image_asset = ""
+	canvas.set_disk_image(null)
+	_record("disk_image", {"asset": ""})
+	_set_status("盤面の画像を外しました")
+
+
+func _set_music(path: String) -> void:
+	var name := _load_asset(path)
+	var stream := AssetLoader.audio_from_bytes(assets[name], name)
+	if stream:
+		audio.stream = stream
+		audio.play()
+		_record("music_start", {"asset": name})
+		_set_status("音楽を再生・記録: " + name)
+	else:
+		_set_status("音声を読み込めませんでした（mp3/ogg対応）")
+
+
+func _set_status(text: String) -> void:
+	status_label.text = text
+
+
+func _build_panel() -> void:
+	# バーガーボタンで開閉するオーバーレイパネル。固定サイドバーにしない。
+	# 狭い画面（スマホ）では最初から隠して盤面を大きく取る。
+	var burger := Button.new()
+	burger.text = "☰"
+	burger.position = Vector2(10, 10)
+	burger.custom_minimum_size = Vector2(40, 40)
+	burger.add_theme_font_size_override("font_size", 20)
+	burger.z_index = 60
+	burger.pressed.connect(func() -> void: panel.visible = not panel.visible)
+	add_child(burger)
+
+	panel = PanelContainer.new()
+	panel.position = Vector2(10, 58)
+	panel.size = Vector2(280, 640)
+	panel.visible = get_viewport_rect().size.x >= 700.0
+	# 不透明背景＋最前面。閉じている間のラベルや盤面の文字が透けて
+	# 開いたメニュー内容と重なって見える問題（2026-12-25本人指摘）の対策。
+	var panel_style := StyleBoxFlat.new()
+	panel_style.bg_color = Color(0.09, 0.09, 0.13, 1.0)
+	panel_style.border_color = Color(0.9, 0.5, 0.13, 1.0)
+	panel_style.set_border_width_all(2)
+	panel_style.set_corner_radius_all(10)
+	panel_style.set_content_margin_all(10)
+	panel.add_theme_stylebox_override("panel", panel_style)
+	panel.z_index = 50
+	panel.clip_contents = true
+	add_child(panel)
+	# 機能ごとのタブ。全部を1列に並べない（2026-12-25本人指摘）。
+	var tabs := TabContainer.new()
+	tabs.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	tabs.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	panel.add_child(tabs)
+	var tab_disk := _make_tab(tabs, "盤面")
+	var tab_pen := _make_tab(tabs, "ペン")
+	var tab_spin := _make_tab(tabs, "回転")
+	var tab_story := _make_tab(tabs, "物語")
+	var tab_edit := _make_tab(tabs, "編集")
+	var tab_share := _make_tab(tabs, "配布")
+	var box := tab_share
+
+	_add_heading(box, "ロクロアート エディタ")
+	title_edit = _add_line_edit(box, "題名")
+	author_edit = _add_line_edit(box, "作者名")
+
+	box = tab_disk
+	_add_heading(box, "盤面")
+	var shape_select := OptionButton.new()
+	for s in DiskShape.SHAPES:
+		shape_select.add_item(DiskShape.LABELS[s])
+	shape_select.item_selected.connect(func(i: int) -> void:
+		canvas.set_shape(DiskShape.SHAPES[i])
+		_record("set_shape", {"shape": canvas.shape}))
+	box.add_child(shape_select)
+	var disk_color_picker := ColorPickerButton.new()
+	disk_color_picker.color = canvas.disk_color
+	disk_color_picker.text = "盤面の色"
+	disk_color_picker.custom_minimum_size = Vector2(0, 34)
+	disk_color_picker.color_changed.connect(func(c: Color) -> void:
+		canvas.set_disk_color(c)
+		_record("set_disk_color", {"color": RokuroTimeline.color_to_json(c)}))
+	box.add_child(disk_color_picker)
+	var edge_color_picker := ColorPickerButton.new()
+	edge_color_picker.color = canvas.edge_color
+	edge_color_picker.text = "縁の色"
+	edge_color_picker.custom_minimum_size = Vector2(0, 34)
+	edge_color_picker.color_changed.connect(func(c: Color) -> void:
+		canvas.set_edge_color(c)
+		_record("set_edge_color", {"color": RokuroTimeline.color_to_json(c)}))
+	box.add_child(edge_color_picker)
+	var disk_image_row := HBoxContainer.new()
+	box.add_child(disk_image_row)
+	_add_button(disk_image_row, "画像をはめ込む", func() -> void:
+		_pick_file(PackedStringArray(["*.png, *.jpg, *.jpeg, *.webp ; 画像"]),
+			_set_disk_image))
+	_add_button(disk_image_row, "画像を外す", _clear_disk_image)
+
+	box = tab_spin
+	_add_heading(box, "回転")
+	var mode_select := OptionButton.new()
+	for m in RokuroPhysics.MODES:
+		mode_select.add_item(MODE_LABELS[m])
+	mode_select.item_selected.connect(func(i: int) -> void:
+		canvas.physics.mode = RokuroPhysics.MODES[i]
+		_on_physics_changed())
+	box.add_child(mode_select)
+	_add_slider(box, "減衰の強さ", 0.0, 2.0, canvas.physics.decay, func(v: float) -> void:
+		canvas.physics.decay = v
+		_on_physics_changed())
+	_add_slider(box, "目標速度 (rad/s)", -6.0, 6.0, canvas.physics.target_speed,
+		func(v: float) -> void:
+			canvas.physics.target_speed = v
+			_on_physics_changed())
+	var spin_row := HBoxContainer.new()
+	box.add_child(spin_row)
+	_add_button(spin_row, "◀ 勢い", func() -> void: canvas.apply_impulse(-2.0))
+	_add_button(spin_row, "止める", func() -> void:
+		canvas.physics.stop()
+		_record("set_physics", _physics_data()))
+	_add_button(spin_row, "勢い ▶", func() -> void: canvas.apply_impulse(2.0))
+
+	box = tab_pen
+	_add_heading(box, "ペン")
+	var pen_select := OptionButton.new()
+	for item in ["丸形", "四角形", "星形", "ハート形", "音符形"]:
+		pen_select.add_item(item)
+	pen_select.item_selected.connect(func(i: int) -> void:
+		canvas.pen_shape = ["circle", "square", "star", "heart", "note"][i])
+	box.add_child(pen_select)
+	_add_slider(box, "ペンの太さ", 1.0, 24.0, canvas.pen_size, func(v: float) -> void:
+		canvas.pen_size = v)
+	var color_picker := ColorPickerButton.new()
+	color_picker.color = canvas.pen_color
+	color_picker.text = "ペンの色"
+	color_picker.custom_minimum_size = Vector2(0, 34)
+	color_picker.color_changed.connect(func(c: Color) -> void: canvas.pen_color = c)
+	box.add_child(color_picker)
+	_add_button(box, "線を全部消す", func() -> void:
+		canvas.clear_strokes()
+		_record("clear"))
+
+	box = tab_story
+	_add_heading(box, "物語")
+	dialogue_edit = _add_line_edit(box, "セリフ")
+	var dialogue_row := HBoxContainer.new()
+	box.add_child(dialogue_row)
+	_add_button(dialogue_row, "セリフ表示", func() -> void:
+		dialogue_label.text = dialogue_edit.text
+		_record("dialogue_show", {"text": dialogue_edit.text}))
+	_add_button(dialogue_row, "消す", func() -> void:
+		dialogue_label.text = ""
+		_record("dialogue_hide"))
+	_add_button(box, "背景画像を選ぶ", func() -> void:
+		_pick_file(PackedStringArray(["*.png, *.jpg, *.jpeg, *.webp ; 画像"]),
+			_set_background))
+	_add_button(box, "音楽を選んで再生", func() -> void:
+		_pick_file(PackedStringArray(["*.mp3, *.ogg ; 音声"]), _set_music))
+	_add_button(box, "音楽を止める", func() -> void:
+		audio.stop()
+		_record("music_stop"))
+
+	box = tab_share
+	_add_heading(box, "記録と配布")
+	record_button = _add_button(box, "記録開始", _toggle_recording)
+	_add_button(box, "パック（.rokuro）を書き出す", func() -> void:
+		_pick_file(PackedStringArray(["*.rokuro ; ロクロパック"]),
+			_export_pack, true))
+	_add_button(box, "タイムライン画面へ", func() -> void:
+		RokuroSession.store(
+			{"title": title_edit.text, "author": author_edit.text,
+				"license": license_edit.text, "credit": credit_edit.text,
+				"remix_of": remix_of,
+				"settings": {"shape": canvas.shape,
+					"physics": _physics_data(),
+					"disk_color": RokuroTimeline.color_to_json(canvas.disk_color),
+					"edge_color": RokuroTimeline.color_to_json(canvas.edge_color),
+					"disk_image": disk_image_asset,
+					"loop": {"enabled": loop_enabled, "count": loop_count}}},
+			timeline.to_dict(), assets)
+		get_tree().change_scene_to_file("res://scenes/timeline_editor.tscn"))
+	# 分離書き出し（editor_only）にはプレイヤー／メニューが無いので出さない。
+	if RokuroBuild.is_all_in_one():
+		_add_button(box, "プレイヤーへ", func() -> void:
+			get_tree().change_scene_to_file("res://scenes/player.tscn"))
+		_add_button(box, "メニューへ戻る", func() -> void:
+			get_tree().change_scene_to_file("res://scenes/main_menu.tscn"))
+
+	box = tab_edit
+	_add_heading(box, "演奏・拡張")
+	var symmetry_select := OptionButton.new()
+	for label in ["対称なし", "2分割", "3分割", "4分割", "6分割", "8分割"]:
+		symmetry_select.add_item(label)
+	symmetry_select.item_selected.connect(func(i: int) -> void:
+		canvas.symmetry = [1, 2, 3, 4, 6, 8][i])
+	box.add_child(symmetry_select)
+	var layer_select := OptionButton.new()
+	for i in range(4):
+		layer_select.add_item("レイヤー %d" % (i + 1))
+	layer_select.item_selected.connect(func(i: int) -> void:
+		canvas.current_layer = i)
+	box.add_child(layer_select)
+	var layer_visible_check := CheckBox.new()
+	layer_visible_check.text = "選択レイヤーを表示"
+	layer_visible_check.button_pressed = true
+	layer_visible_check.toggled.connect(func(on: bool) -> void:
+		canvas.layer_visible[canvas.current_layer] = on
+		canvas.queue_redraw())
+	box.add_child(layer_visible_check)
+	var undo_row := HBoxContainer.new()
+	box.add_child(undo_row)
+	_add_button(undo_row, "Undo", func() -> void: canvas.undo_stroke())
+	_add_button(undo_row, "Redo", func() -> void: canvas.redo_stroke())
+	var sparkle_check := CheckBox.new()
+	sparkle_check.text = "回転で光る粒子"
+	sparkle_check.toggled.connect(func(on: bool) -> void: canvas.sparkle = on)
+	box.add_child(sparkle_check)
+	var palette_select := OptionButton.new()
+	for name in PALETTES.keys():
+		palette_select.add_item("パレット: " + name)
+	palette_select.item_selected.connect(func(i: int) -> void:
+		var colors: Array = PALETTES[PALETTES.keys()[i]]
+		canvas.pen_color = Color.html(colors[1])
+		canvas.set_disk_color(Color.html(colors[4]) if i == 1 else canvas.disk_color)
+		_set_status("パレット適用: " + PALETTES.keys()[i]))
+	box.add_child(palette_select)
+	_add_slider(box, "BPM", 40.0, 240.0, canvas.physics.bpm, func(v: float) -> void:
+		canvas.physics.bpm = v)
+	_add_slider(box, "何拍で1回転", 1.0, 16.0, canvas.physics.beats_per_rotation,
+		func(v: float) -> void: canvas.physics.beats_per_rotation = v)
+	_add_button(box, "BPMに回転を同期", func() -> void:
+		canvas.physics.sync_to_bpm()
+		_on_physics_changed()
+		_set_status("BPM %.0f / %.0f拍で1回転に同期" % [
+			canvas.physics.bpm, canvas.physics.beats_per_rotation]))
+	var loop_check := CheckBox.new()
+	loop_check.text = "ループ演奏（パック設定）"
+	loop_check.toggled.connect(func(on: bool) -> void: loop_enabled = on)
+	box.add_child(loop_check)
+	_add_slider(box, "ループ回数（0=無限）", 0.0, 20.0, 0.0, func(v: float) -> void:
+		loop_count = int(v))
+
+	box = tab_edit
+	_add_heading(box, "タイムライン編集")
+	range_start_edit = _add_spin(box, "範囲開始（秒）", 0.0, 3600.0)
+	range_end_edit = _add_spin(box, "範囲終了（秒）", 5.0, 3600.0)
+	var edit_row1 := HBoxContainer.new()
+	box.add_child(edit_row1)
+	_add_button(edit_row1, "コピー", func() -> void:
+		clipboard = TimelineOps.copy_range(timeline.events,
+			range_start_edit.value, range_end_edit.value)
+		_set_status("コピー: %dイベント" % clipboard.size()))
+	_add_button(edit_row1, "切り取り", func() -> void:
+		clipboard = TimelineOps.copy_range(timeline.events,
+			range_start_edit.value, range_end_edit.value)
+		timeline.events = TimelineOps.cut_range(timeline.events,
+			range_start_edit.value, range_end_edit.value)
+		_set_status("切り取り完了。残り%dイベント" % timeline.events.size()))
+	var edit_row2 := HBoxContainer.new()
+	box.add_child(edit_row2)
+	_add_button(edit_row2, "貼り付け", func() -> void:
+		timeline.events = TimelineOps.paste(timeline.events, clipboard,
+			range_start_edit.value)
+		_set_status("貼り付け完了。全%dイベント" % timeline.events.size()))
+	_add_button(edit_row2, "範囲削除", func() -> void:
+		timeline.events = TimelineOps.delete_range(timeline.events,
+			range_start_edit.value, range_end_edit.value)
+		_set_status("削除完了。残り%dイベント" % timeline.events.size()))
+	var edit_row3 := HBoxContainer.new()
+	box.add_child(edit_row3)
+	_add_button(edit_row3, "範囲を+1秒", func() -> void:
+		timeline.events = TimelineOps.shift_range(timeline.events,
+			range_start_edit.value, range_end_edit.value, 1.0))
+	_add_button(edit_row3, "範囲を-1秒", func() -> void:
+		timeline.events = TimelineOps.shift_range(timeline.events,
+			range_start_edit.value, range_end_edit.value, -1.0))
+	preview_button = _add_button(box, "プレビュー再生（再生しながら修正可）",
+		_toggle_preview)
+	_add_button(box, "パックを開いて続きを描く（リミックス）", func() -> void:
+		_pick_file(PackedStringArray(["*.rokuro ; ロクロパック"]), _import_pack))
+	box = tab_share
+	_add_button(box, "タイムラインを開く（.rokuro / .json）", func() -> void:
+		_pick_file(PackedStringArray([
+			"*.rokuro ; ロクロパック", "*.json ; タイムラインJSON"]),
+			_open_timeline_file))
+	_add_button(box, "使い方（説明書）", _show_help)
+
+	box = tab_share
+	_add_heading(box, "配布情報")
+	license_edit = _add_line_edit(box, "ライセンス（例: remix-ok / cc-by）")
+	credit_edit = _add_line_edit(box, "クレジット")
+
+	status_label = Label.new()
+	status_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	status_label.set_anchors_preset(Control.PRESET_BOTTOM_WIDE)
+	status_label.offset_left = 16
+	status_label.offset_right = -16
+	status_label.offset_top = -36
+	status_label.offset_bottom = -8
+	add_child(status_label)
+
+
+func _add_heading(box: VBoxContainer, text: String) -> void:
+	var label := Label.new()
+	label.text = text
+	label.add_theme_font_size_override("font_size", 18)
+	box.add_child(label)
+
+
+func _add_line_edit(box: VBoxContainer, placeholder: String) -> LineEdit:
+	var edit := LineEdit.new()
+	edit.placeholder_text = placeholder
+	box.add_child(edit)
+	return edit
+
+
+func _add_slider(box: VBoxContainer, label_text: String, min_v: float, max_v: float,
+		value: float, callback: Callable) -> void:
+	var label := Label.new()
+	label.text = label_text
+	box.add_child(label)
+	var slider := HSlider.new()
+	slider.min_value = min_v
+	slider.max_value = max_v
+	slider.step = 0.01
+	slider.value = value
+	slider.value_changed.connect(callback)
+	box.add_child(slider)
+
+
+func _add_button(parent: Container, text: String, callback: Callable) -> Button:
+	var button := Button.new()
+	button.text = text
+	# 指で押せるが大きすぎない統一サイズ
+	button.custom_minimum_size = Vector2(0, 34)
+	button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	button.pressed.connect(callback)
+	parent.add_child(button)
+	return button
+
+
+func _add_spin(box: VBoxContainer, label_text: String, value: float,
+		max_v: float) -> SpinBox:
+	var label := Label.new()
+	label.text = label_text
+	box.add_child(label)
+	var spin := SpinBox.new()
+	spin.min_value = 0.0
+	spin.max_value = max_v
+	spin.step = 0.1
+	spin.value = value
+	box.add_child(spin)
+	return spin
+
+
+## プレビュー再生。再生しながら描く・回すと、その時刻にイベントが追記される
+## （オーバーダビング）。ループ設定がONなら終わったら先頭へ戻る（ループ録音）。
+func _toggle_preview() -> void:
+	preview_playing = not preview_playing
+	preview_button.text = "プレビュー停止" if preview_playing else "プレビュー再生（再生しながら修正可）"
+	if preview_playing:
+		_rebuild_preview(0.0)
+		if not recording:
+			recording = true
+			record_button.text = "記録終了"
+		_set_status("プレビュー中。描く・スクラッチするとその時刻に追記されます")
+	else:
+		canvas.auto_step = true
+
+
+func _rebuild_preview(t: float) -> void:
+	canvas.clear_strokes()
+	canvas.physics.reset()
+	canvas.auto_step = false
+	dialogue_label.text = ""
+	preview_time = 0.0
+	_preview_next_event = 0
+	_advance_preview_to(t)
+
+
+func _advance_preview(delta: float) -> void:
+	var duration := timeline.duration()
+	var target := preview_time + delta
+	if target >= duration and duration > 0.0:
+		if loop_enabled:
+			_rebuild_preview(0.0)
+			return
+		target = duration
+		preview_playing = false
+		preview_button.text = "プレビュー再生（再生しながら修正可）"
+		canvas.auto_step = true
+	_advance_preview_to(target)
+
+
+func _advance_preview_to(target: float) -> void:
+	while _preview_next_event < timeline.events.size() \
+			and float(timeline.events[_preview_next_event]["t"]) <= target:
+		var e: Dictionary = timeline.events[_preview_next_event]
+		canvas.physics.step(maxf(float(e["t"]) - preview_time, 0.0))
+		preview_time = float(e["t"])
+		_apply_preview_event(e)
+		_preview_next_event += 1
+	canvas.physics.step(maxf(target - preview_time, 0.0))
+	preview_time = target
+	canvas.rotation = canvas.physics.angle
+
+
+func _apply_preview_event(e: Dictionary) -> void:
+	var data: Dictionary = e.get("data", {})
+	match str(e["type"]):
+		"init":
+			canvas.set_shape(str(data.get("shape", "circle")))
+			canvas.physics.apply_dict(data.get("physics", {}))
+		"stroke", "redo_stroke":
+			canvas.add_stroke({
+				"points": RokuroTimeline.points_from_json(data.get("points", [])),
+				"color": RokuroTimeline.color_from_json(str(data.get("color", "#000000ff"))),
+				"size": float(data.get("size", 4.0)),
+				"pen_shape": str(data.get("pen_shape", "circle")),
+				"layer": int(data.get("layer", 0)),
+				"symmetry": int(data.get("symmetry", 1)),
+			})
+		"undo_stroke":
+			if not canvas.strokes.is_empty():
+				canvas.strokes.pop_back()
+				canvas.queue_redraw()
+		"spin_impulse":
+			canvas.physics.impulse(float(data.get("delta_velocity", 0.0)))
+		"set_physics":
+			canvas.physics.apply_dict(data)
+		"set_shape":
+			canvas.set_shape(str(data.get("shape", "circle")))
+		"set_disk_color":
+			canvas.set_disk_color(RokuroTimeline.color_from_json(str(data.get("color", "#ffffffff"))))
+		"set_edge_color":
+			canvas.set_edge_color(RokuroTimeline.color_from_json(str(data.get("color", "#000000ff"))))
+		"disk_image":
+			var name := str(data.get("asset", ""))
+			disk_image_asset = name
+			canvas.set_disk_image(AssetLoader.texture_from_bytes(assets[name], name)
+				if assets.has(name) else null)
+		"clear":
+			canvas.clear_strokes()
+		"dialogue_show":
+			dialogue_label.text = str(data.get("text", ""))
+		"dialogue_hide":
+			dialogue_label.text = ""
+		"scratch_begin":
+			canvas.physics.scratch_begin()
+			canvas.physics.scratch_set_angle(float(data.get("angle", 0.0)))
+		"scratch_sample":
+			canvas.physics.scratch_set_angle(float(data.get("angle", canvas.physics.angle)))
+		"scratch_end":
+			canvas.physics.scratch_set_angle(float(data.get("angle", canvas.physics.angle)))
+			canvas.physics.scratch_end(float(data.get("velocity", 0.0)))
+
+
+## パックを開いて編集を引き継ぐ（リミックス）。元の題名を remix_of に残す。
+func _import_pack(path: String) -> void:
+	var pack := RokuroPack.load_pack(path)
+	if not pack["ok"]:
+		_set_status(str(pack["error"]))
+		return
+	var manifest: Dictionary = pack["manifest"]
+	assets = pack["assets"]
+	if not timeline.load_dict(pack["timeline"]):
+		_set_status("タイムライン形式が不正です")
+		return
+	remix_of = str(manifest.get("title", "")) + " / " + str(manifest.get("author", ""))
+	title_edit.text = str(manifest.get("title", "")) + "（リミックス）"
+	license_edit.text = str(manifest.get("license", ""))
+	credit_edit.text = str(manifest.get("credit", ""))
+	var settings: Dictionary = manifest.get("settings", {})
+	var loop_settings: Dictionary = settings.get("loop", {})
+	loop_enabled = bool(loop_settings.get("enabled", false))
+	loop_count = int(loop_settings.get("count", 0))
+	_rebuild_preview(timeline.duration())
+	canvas.auto_step = true
+	_set_status("リミックス用に読み込み: %dイベント。プレビューで修正・追記できます"
+		% timeline.events.size())
+
+
+## タブ1枚分（スクロール付き縦並び）を作る。
+func _make_tab(tabs: TabContainer, title: String) -> VBoxContainer:
+	var scroll := ScrollContainer.new()
+	scroll.name = title
+	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	tabs.add_child(scroll)
+	var box := VBoxContainer.new()
+	box.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	scroll.add_child(box)
+	return box
+
+
+## タイムラインを開く。.rokuro はパックとして、.json は記録JSONとして読む。
+func _open_timeline_file(path: String) -> void:
+	if path.ends_with(".rokuro"):
+		_import_pack(path)
+		return
+	var text := FileAccess.get_file_as_string(path)
+	var parsed: Variant = JSON.parse_string(text)
+	if typeof(parsed) != TYPE_DICTIONARY or not timeline.load_dict(parsed):
+		_set_status("タイムラインJSONを読み込めませんでした: " + path)
+		return
+	assets = {}
+	remix_of = ""
+	_rebuild_preview(timeline.duration())
+	canvas.auto_step = true
+	_set_status("タイムラインを読み込み: %dイベント、%.1f秒" % [
+		timeline.events.size(), timeline.duration()])
+
+
+## アプリ内ヘルプ。全文は docs/manual.md（Web公開用）にもある。
+func _show_help() -> void:
+	var dialog := AcceptDialog.new()
+	dialog.title = "ロクロアートの使い方"
+	dialog.ok_button_text = "閉じる"
+	var label := Label.new()
+	label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	label.custom_minimum_size = Vector2(560, 420)
+	label.text = """描く: 左ドラッグ（指1本）
+回す: 右ドラッグで掴んで回す／盤面の縁を擦るとスクラッチ／ホイール・←→キーで勢い
+設定: ☰でパネル開閉。盤面・ペン・回転・物語・編集・配布のタブに分かれています
+記録: 配布タブ「記録開始」→描く・回す・セリフ・音楽がタイムラインに入ります
+編集: 編集タブの範囲編集、または「タイムライン画面へ」で帯を見て編集
+開く: 配布タブ「タイムラインを開く」で .rokuro / 記録JSON を読み込み
+配布: 配布タブ「パックを書き出す」で .rokuro を作り、プレイヤーで再生できます
+詳しい説明書: docs/manual.md"""
+	dialog.add_child(label)
+	add_child(dialog)
+	dialog.popup_centered()
+	dialog.confirmed.connect(dialog.queue_free)
+	dialog.canceled.connect(dialog.queue_free)

@@ -1,0 +1,121 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ロクロアート — 回る盤面に描いて、物語にする</title>
+<meta name="description" content="現実のロクロにペンで線や模様を書いて回すと、書いた絵が動いて見える。その楽しさをブラウザで。描いて、回して、音楽とセリフで物語に。">
+<style>
+  :root{
+    --accent:#e8710a; --accent-dark:#c25e06; --ink:#26221d; --muted:#6b6459;
+    --bg:#fffaf3; --card:#ffffff; --line:#eadfce;
+  }
+  *{box-sizing:border-box}
+  body{margin:0;font-family:"Hiragino Kaku Gothic ProN","Noto Sans JP",sans-serif;
+       color:var(--ink);background:var(--bg);line-height:1.75}
+  .wrap{max-width:960px;margin:0 auto;padding:0 20px}
+  header{padding:64px 0 40px;text-align:center}
+  .disk{width:150px;height:150px;margin:0 auto 24px;border-radius:50%;
+        border:10px solid var(--accent);
+        background:radial-gradient(circle at 50% 50%, #fff 0 18%, #fdeeda 19% 38%, #fff 39% 58%, #fdeeda 59% 78%, #fff 79%);
+        animation:spin 14s linear infinite}
+  @keyframes spin{to{transform:rotate(360deg)}}
+  @media (prefers-reduced-motion: reduce){.disk{animation:none}}
+  h1{font-size:2.4rem;margin:0 0 8px;letter-spacing:.04em}
+  .tagline{color:var(--muted);font-size:1.05rem;margin:0 auto 28px;max-width:34em}
+  .cta{display:inline-block;background:var(--accent);color:#fff;text-decoration:none;
+       font-weight:700;font-size:1.1rem;padding:14px 36px;border-radius:999px;
+       box-shadow:0 4px 14px rgba(232,113,10,.35)}
+  .cta:hover{background:var(--accent-dark)}
+  .cta-sub{display:block;margin-top:10px;color:var(--muted);font-size:.9rem}
+  section{padding:36px 0}
+  h2{font-size:1.4rem;border-left:6px solid var(--accent);padding-left:12px;margin:0 0 18px}
+  .grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:16px}
+  .card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:18px 20px}
+  .card h3{margin:0 0 6px;font-size:1.05rem}
+  .card p{margin:0;color:var(--muted);font-size:.95rem}
+  .sample{background:var(--card);border:1px dashed var(--accent);border-radius:14px;
+          padding:28px;text-align:center;color:var(--muted)}
+  .sample img{max-width:100%;border-radius:10px}
+  ul.plain{margin:0;padding-left:1.2em;color:var(--muted)}
+  a{color:var(--accent-dark)}
+  footer{border-top:1px solid var(--line);padding:28px 0 44px;color:var(--muted);
+         font-size:.9rem;text-align:center}
+  @media (max-width:600px){h1{font-size:1.8rem}header{padding:44px 0 28px}}
+</style>
+</head>
+<body>
+<div class="wrap">
+
+  <header>
+    <div class="disk" aria-hidden="true"></div>
+    <h1>ロクロアート</h1>
+    <p class="tagline">
+      現実のロクロにペンで線や模様を書いて回すと、書いた絵が動いて見える。
+      その楽しさをブラウザで。描いて、回して、音楽とセリフを重ねると、
+      一つの物語になります。
+    </p>
+    <!-- 公開時はエディタ書き出しを /app/ に置く（docs/github-pages.md） -->
+    <a class="cta" href="./app/">エディタを開いて描いてみる</a>
+    <span class="cta-sub">インストール不要・無料。PCでもスマホでも。</span>
+  </header>
+
+  <section>
+    <h2>できること</h2>
+    <div class="grid">
+      <div class="card"><h3>回しながら描く</h3>
+        <p>回転する盤面にそのまま描けます。摩擦でゆっくり止まる／回し続ける、減衰のしかたも選べます。</p></div>
+      <div class="card"><h3>DJスクラッチ</h3>
+        <p>盤面の縁を掴んで擦って回し、離すと慣性で回ります。演奏そのものが記録に残ります。</p></div>
+      <div class="card"><h3>形と色と画像</h3>
+        <p>盤面は丸だけでなく三角・星など。盤面と縁の色、画像のはめ込みもできます。</p></div>
+      <div class="card"><h3>対称・レイヤー・BPM同期</h3>
+        <p>万華鏡のような対称ガイド、4枚のレイヤー、曲のテンポに合わせた回転。</p></div>
+      <div class="card"><h3>タイムライン編集</h3>
+        <p>描画・回転・セリフ・音楽を帯で見て、コピーや切り取り、再生しながらの追記ができます。</p></div>
+      <div class="card"><h3>パック配布とGIF</h3>
+        <p>作品は .rokuro パックに書き出して配れます。タイムラプスのGIF書き出しでSNSにも。</p></div>
+    </div>
+  </section>
+
+  <section>
+    <h2>サンプル</h2>
+    <div class="sample">
+      <!-- 公開時に作例GIFをここへ。例: <img src="./sample.gif" alt="ロクロアートの作例"> -->
+      作例GIFは準備中です。まずはエディタで一回転、描いてみてください。
+    </div>
+  </section>
+
+  <section>
+    <h2>使い方</h2>
+    <ul class="plain">
+      <li>盤面の内側をドラッグ（タッチ）で描く、縁を掴むとスクラッチ</li>
+      <li>☰ボタンで設定パネル。盤面・ペン・回転・物語・編集・配布のタブ</li>
+      <li>詳しくは <a href="./manual/">使い方マニュアル</a>（準備中）へ</li>
+    </ul>
+  </section>
+
+  <section>
+    <h2>これから</h2>
+    <ul class="plain">
+      <li>作品パックのギャラリーと、アーティストがパックを販売できる場所</li>
+      <li>他の人も作れるプラグイン（ペン道具・エフェクト・盤面の形）</li>
+      <li>スマホアプリ版・PC版の配布</li>
+    </ul>
+  </section>
+
+  <section>
+    <h2>お問い合わせ</h2>
+    <p style="color:var(--muted);margin:0">
+      不具合や要望は <a href="https://github.com/pekokana/rokuroArt/issues">GitHub Issue</a> へ。
+    </p>
+  </section>
+
+  <footer>
+    <!-- 屋号・クレジットは許可範囲確認後に正式表記へ差し替える -->
+    ロクロアート（rokuroArt）— 制作: <!-- PLACEHOLDER: 制作者名／屋号 -->
+  </footer>
+
+</div>
+</body>
+</html>
