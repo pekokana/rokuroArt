@@ -28,6 +28,11 @@ var loop_enabled: bool = false
 var loop_count: int = 0  # 0=無限
 var _loops_done: int = 0
 var loop_button: Button
+var overrides := PlayerOverrides.new()
+var settings_panel: PanelContainer
+var speed_slider: HSlider
+var speed_label: Label
+var speed_select: OptionButton
 var _scratch_from: float = -1.0  # スクラッチ補間: 開始時刻
 var _scratch_angle_from: float = 0.0
 var _scratch_angle_to: float = 0.0
@@ -68,7 +73,7 @@ func _ready() -> void:
 	add_child(dialogue_label)
 
 	_build_controls()
-	_set_status("「パックを開く」で .rokuro ファイルを選んでください")
+	_set_status("左上の「パックを開く」から .rokuro / .json を選んでください")
 
 
 func _center_canvas() -> void:
@@ -141,6 +146,7 @@ func _rebuild(t: float) -> void:
 	canvas.set_shape(str(settings.get("shape", "circle")))
 	_apply_disk_settings(settings)
 	canvas.physics.apply_dict(settings.get("physics", {}))
+	overrides.apply_to(canvas.physics)
 	canvas.physics.angular_velocity = 0.0
 	dialogue_label.text = ""
 	background_rect.texture = null
@@ -162,6 +168,7 @@ func _apply_event(e: Dictionary) -> void:
 			canvas.set_shape(str(data.get("shape", "circle")))
 			_apply_disk_settings(data)
 			canvas.physics.apply_dict(data.get("physics", {}))
+			overrides.apply_to(canvas.physics)
 		"set_disk_color":
 			canvas.set_disk_color(RokuroTimeline.color_from_json(
 				str(data.get("color", "#ffffffff"))))
@@ -201,9 +208,11 @@ func _apply_event(e: Dictionary) -> void:
 			_scratch_from = -1.0
 			_scratch_to = -1.0
 		"spin_impulse":
-			canvas.physics.impulse(float(data.get("delta_velocity", 0.0)))
+			canvas.physics.impulse(overrides.transform_impulse(
+				float(data.get("delta_velocity", 0.0))))
 		"set_physics":
 			canvas.physics.apply_dict(data)
+			overrides.apply_to(canvas.physics)
 		"set_shape":
 			canvas.set_shape(str(data.get("shape", "circle")))
 		"clear":
@@ -243,7 +252,7 @@ func _sync_audio() -> void:
 
 
 func _open_pack(path: String) -> void:
-	var pack := RokuroPack.load_pack(path)
+	var pack := RokuroPack.load_any(path)
 	if not pack["ok"]:
 		_set_status(str(pack["error"]))
 		return
@@ -305,21 +314,6 @@ func _build_controls() -> void:
 	bar.offset_bottom = -12
 	add_child(bar)
 
-	var open_button := Button.new()
-	open_button.text = "パックを開く"
-	open_button.pressed.connect(func() -> void:
-		var dialog := FileDialog.new()
-		dialog.access = FileDialog.ACCESS_FILESYSTEM
-		dialog.file_mode = FileDialog.FILE_MODE_OPEN_FILE
-		dialog.filters = PackedStringArray(["*.rokuro ; ロクロパック"])
-		dialog.file_selected.connect(func(path: String) -> void:
-			_open_pack(path)
-			dialog.queue_free())
-		dialog.canceled.connect(dialog.queue_free)
-		add_child(dialog)
-		dialog.popup_centered(Vector2i(900, 600)))
-	bar.add_child(open_button)
-
 	play_button = Button.new()
 	play_button.text = "再生"
 	play_button.pressed.connect(_toggle_play)
@@ -333,13 +327,17 @@ func _build_controls() -> void:
 		_rebuild(v))
 	bar.add_child(seek_slider)
 
-	var speed_select := OptionButton.new()
+	speed_select = OptionButton.new()
 	for label in ["0.5倍", "1倍", "2倍"]:
 		speed_select.add_item(label)
 	speed_select.selected = 1
 	speed_select.item_selected.connect(func(i: int) -> void:
-		speed = [0.5, 1.0, 2.0][i])
+		_set_speed([0.5, 1.0, 2.0][i]))
 	bar.add_child(speed_select)
+
+	speed_label = Label.new()
+	speed_label.text = "1.00倍"
+	bar.add_child(speed_label)
 
 	loop_button = Button.new()
 	loop_button.text = "ループ: OFF"
@@ -385,6 +383,179 @@ func _build_controls() -> void:
 	status_label.offset_top = -84
 	status_label.offset_bottom = -56
 	add_child(status_label)
+
+	_build_top_bar()
+	_build_settings_panel()
+
+
+func _set_speed(v: float) -> void:
+	speed = clampf(v, 0.25, 3.0)
+	if speed_label:
+		speed_label.text = "%.2f倍" % speed
+	if speed_slider:
+		speed_slider.set_value_no_signal(speed)
+	if speed_select:
+		var presets := [0.5, 1.0, 2.0]
+		var idx := presets.find(speed)
+		if idx >= 0:
+			speed_select.selected = idx
+
+
+## 読み込みボタンは下部バーだと埋もれるので、左上に大きく置く（FB1）。
+func _build_top_bar() -> void:
+	var bar := HBoxContainer.new()
+	bar.position = Vector2(16, 52)
+	add_child(bar)
+
+	var open_button := Button.new()
+	open_button.text = "📂 パックを開く"
+	open_button.custom_minimum_size = Vector2(180, 48)
+	open_button.add_theme_font_size_override("font_size", 20)
+	open_button.pressed.connect(func() -> void:
+		var dialog := FileDialog.new()
+		dialog.access = FileDialog.ACCESS_FILESYSTEM
+		dialog.file_mode = FileDialog.FILE_MODE_OPEN_FILE
+		dialog.filters = PackedStringArray([
+			"*.rokuro ; ロクロパック", "*.json ; タイムラインJSON"])
+		dialog.file_selected.connect(func(path: String) -> void:
+			_open_pack(path)
+			dialog.queue_free())
+		dialog.canceled.connect(dialog.queue_free)
+		add_child(dialog)
+		dialog.popup_centered(Vector2i(900, 600)))
+	bar.add_child(open_button)
+
+	var saved_button := Button.new()
+	saved_button.text = "保存済みパック"
+	saved_button.custom_minimum_size = Vector2(160, 48)
+	saved_button.pressed.connect(_show_saved_packs)
+	bar.add_child(saved_button)
+
+	var settings_button := Button.new()
+	settings_button.text = "⚙ 再生設定"
+	settings_button.custom_minimum_size = Vector2(140, 48)
+	settings_button.pressed.connect(func() -> void:
+		settings_panel.visible = not settings_panel.visible)
+	bar.add_child(settings_button)
+
+
+## user:// に保存されたパックを一覧から選んで開く。
+func _show_saved_packs() -> void:
+	var packs := RokuroPack.list_packs()
+	var dialog := AcceptDialog.new()
+	dialog.title = "保存済みパック（user://）"
+	var list := ItemList.new()
+	list.custom_minimum_size = Vector2(560, 320)
+	if packs.is_empty():
+		list.add_item("（保存済みパックはありません）")
+		list.set_item_disabled(0, true)
+	else:
+		for path in packs:
+			list.add_item(str(path).trim_prefix("user://"))
+			list.set_item_metadata(list.item_count - 1, path)
+	list.item_activated.connect(func(i: int) -> void:
+		_open_pack(str(list.get_item_metadata(i)))
+		dialog.queue_free())
+	dialog.add_child(list)
+	dialog.canceled.connect(dialog.queue_free)
+	add_child(dialog)
+	dialog.popup_centered()
+
+
+## 速度と回転設定を自分好みに変えるパネル（FB2）。パック自体は書き換えない。
+func _build_settings_panel() -> void:
+	settings_panel = PanelContainer.new()
+	settings_panel.set_anchors_preset(Control.PRESET_CENTER_RIGHT)
+	settings_panel.offset_left = -340
+	settings_panel.offset_right = -16
+	settings_panel.offset_top = -260
+	settings_panel.offset_bottom = 260
+	settings_panel.visible = false
+	add_child(settings_panel)
+
+	var vbox := VBoxContainer.new()
+	settings_panel.add_child(vbox)
+	var title := Label.new()
+	title.text = "再生設定（パックは書き換えません）"
+	vbox.add_child(title)
+
+	vbox.add_child(_label("再生速度"))
+	speed_slider = HSlider.new()
+	speed_slider.min_value = 0.25
+	speed_slider.max_value = 3.0
+	speed_slider.step = 0.05
+	speed_slider.value = 1.0
+	speed_slider.value_changed.connect(_set_speed)
+	vbox.add_child(speed_slider)
+
+	var override_check := CheckBox.new()
+	override_check.text = "回転設定を上書きする"
+	override_check.toggled.connect(func(on: bool) -> void:
+		overrides.enabled = on
+		_refresh_playback())
+	vbox.add_child(override_check)
+
+	vbox.add_child(_label("減衰モード"))
+	var mode_select := OptionButton.new()
+	for label in ["摩擦でゆっくり止まる", "一定量ずつ止まる", "止まらない", "目標速度で回り続ける"]:
+		mode_select.add_item(label)
+	mode_select.item_selected.connect(func(i: int) -> void:
+		overrides.mode = RokuroPhysics.MODES[i]
+		_refresh_playback())
+	vbox.add_child(mode_select)
+
+	vbox.add_child(_label("減衰の強さ"))
+	vbox.add_child(_override_slider(0.0, 2.0, 0.05, overrides.decay,
+		func(v: float) -> void: overrides.decay = v))
+	vbox.add_child(_label("目標回転速度"))
+	vbox.add_child(_override_slider(0.0, 6.0, 0.1, overrides.target_speed,
+		func(v: float) -> void: overrides.target_speed = v))
+	vbox.add_child(_label("回転の勢いの倍率"))
+	vbox.add_child(_override_slider(0.25, 3.0, 0.05, overrides.impulse_scale,
+		func(v: float) -> void: overrides.impulse_scale = v))
+
+	vbox.add_child(_label("回転の向き"))
+	var dir_select := OptionButton.new()
+	dir_select.add_item("時計回り")
+	dir_select.add_item("反時計回り")
+	dir_select.item_selected.connect(func(i: int) -> void:
+		overrides.direction = 1 if i == 0 else -1
+		_refresh_playback())
+	vbox.add_child(dir_select)
+
+	var reset_button := Button.new()
+	reset_button.text = "パック作者の設定に戻す"
+	reset_button.pressed.connect(func() -> void:
+		overrides.reset()
+		override_check.button_pressed = false
+		_set_speed(1.0)
+		_refresh_playback())
+	vbox.add_child(reset_button)
+
+
+func _label(text: String) -> Label:
+	var l := Label.new()
+	l.text = text
+	return l
+
+
+func _override_slider(min_v: float, max_v: float, step: float, value: float,
+		apply: Callable) -> HSlider:
+	var slider := HSlider.new()
+	slider.min_value = min_v
+	slider.max_value = max_v
+	slider.step = step
+	slider.value = value
+	slider.value_changed.connect(func(v: float) -> void:
+		apply.call(v)
+		_refresh_playback())
+	return slider
+
+
+## 設定変更を現在の再生位置に反映する（先頭から再計算するので決定論的）。
+func _refresh_playback() -> void:
+	if duration > 0.0:
+		_rebuild(time)
 
 
 ## タイムラプス用に固定ステップで進めながら画面を連番PNGに書き出す。
