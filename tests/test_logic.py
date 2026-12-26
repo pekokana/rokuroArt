@@ -298,6 +298,11 @@ class TestPlugins(unittest.TestCase):
         self.assertEqual(unknown_event_types(self.EVENTS),
                          ["future_hologram"])
 
+    def test_plugin_settings_dict_json_safe(self):
+        settings = {"effect.sparkle": False, "tool.stamp_pen": True,
+                    "track.stroke": True}
+        self.assertEqual(json.loads(json.dumps(settings)), settings)
+
     def test_missing_plugins(self):
         req = ["track.stroke", "effect.unknown_fx"]
         self.assertEqual([r for r in req if r not in KNOWN_IDS],
