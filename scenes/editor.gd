@@ -167,39 +167,41 @@ func _on_physics_changed() -> void:
 	_record("set_physics", _physics_data())
 
 
-## 記録中の画面を1枚撮る。UI（パネル/バー/ヒント）は一瞬隠して写り込ませない。
+## 記録中の画面を1枚撮る。UIは隠さない（隠すと10fpsで画面が
+## ちらつき、■記録終了ボタンも押せなくなる。2026-12-27 FB）。
+## 代わりに盤面まわりだけを切り取るので、記録バーやヒントは写らない。
+## 設定パネルを開いたままだと盤面に重なる分だけ写るため、
+## きれいに撮りたいときはパネルを閉じてから記録する。
 func _capture_record_frame() -> void:
 	_capturing_frame = true
-	var panel_was := panel.visible
-	panel.visible = false
-	record_bar.visible = false
-	burger_button.visible = false
-	status_label.visible = false
-	await get_tree().process_frame
 	await RenderingServer.frame_post_draw
 	var img := get_viewport().get_texture().get_image()
+	var rect := RecordCapture.crop_rect(canvas.position, canvas.radius,
+		Vector2(img.get_width(), img.get_height()))
+	if rect.size.x > 0 and rect.size.y > 0:
+		img = img.get_region(rect)
 	if img.get_width() > 720:
 		img.resize(720, int(float(img.get_height()) * 720.0 / img.get_width()),
 			Image.INTERPOLATE_BILINEAR)
 	capture.add_frame(img)
-	panel.visible = panel_was
-	record_bar.visible = true
-	burger_button.visible = true
-	status_label.visible = not panel_was
 	_capturing_frame = false
 
 
 func _update_record_indicator() -> void:
 	if record_indicator == null:
 		return
+	var text := ""
 	if recording:
-		record_indicator.text = "● 記録中 %.1f秒 / %dフレーム" % [
+		text = "● 記録中 %.1f秒 / %dフレーム" % [
 			capture.elapsed_sec(Time.get_ticks_msec()), capture.frame_count()]
 	elif capture.has_segment():
-		record_indicator.text = "記録済み %.1f秒 / %dフレーム（GIF・PNGに出せます）" % [
+		text = "記録済み %.1f秒 / %dフレーム（GIF・PNGに出せます）" % [
 			capture.segment_duration_sec(), capture.frame_count()]
 	else:
-		record_indicator.text = "未記録（●記録開始→描く・回す→■記録終了）"
+		text = "未記録（●記録開始→描く・回す→■記録終了）"
+	# 毎フレーム同じ文字列を入れ直すと再描画が走るため、変わったときだけ
+	if record_indicator.text != text:
+		record_indicator.text = text
 
 
 func _refresh_segment_buttons() -> void:
@@ -888,7 +890,8 @@ func _pick_export_dir(callback: Callable) -> void:
 	dialog.popup_centered(Vector2i(900, 600))
 
 
-## 書き出し用にパネル等を隠して各時刻の画面を撮る。
+## 書き出し用に各時刻の画面を撮る。UIは隠さず盤面だけ切り取る
+## （隠すと画面がちらつくため。記録撮影と同じ方式）。
 func _capture_frames(fps: float) -> Array:
 	var frames: Array = []
 	var duration := timeline.duration()
@@ -896,18 +899,20 @@ func _capture_frames(fps: float) -> Array:
 		return frames
 	var was_playing := preview_playing
 	preview_playing = false
-	_set_panel_visible(false)
-	status_label.visible = false
 	var count := int(duration * fps) + 1
 	for i in range(count):
 		_rebuild_preview(float(i) / fps)
 		await get_tree().process_frame
 		await RenderingServer.frame_post_draw
-		frames.append(get_viewport().get_texture().get_image())
+		var img := get_viewport().get_texture().get_image()
+		var rect := RecordCapture.crop_rect(canvas.position, canvas.radius,
+			Vector2(img.get_width(), img.get_height()))
+		if rect.size.x > 0 and rect.size.y > 0:
+			img = img.get_region(rect)
+		frames.append(img)
 	_rebuild_preview(0.0)
 	canvas.auto_step = true
 	preview_playing = was_playing
-	_set_panel_visible(true)
 	return frames
 
 
