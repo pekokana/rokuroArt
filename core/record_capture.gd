@@ -70,3 +70,16 @@ func segment_duration_sec() -> float:
 
 func delay_cs() -> int:
 	return maxi(int(round(100.0 / fps)), 2)
+
+
+## 盤面中心と半径から、記録フレームの切り取り範囲（正方形）を返す。
+## UIを隠さずに撮って盤面だけ切り取るための計算（ちらつき防止）。
+## 画像の外にはみ出す分は切り詰める。
+static func crop_rect(center: Vector2, radius: float,
+		image_size: Vector2, margin: float = 16.0) -> Rect2i:
+	var half := radius + margin
+	var x0 := clampi(int(floor(center.x - half)), 0, int(image_size.x))
+	var y0 := clampi(int(floor(center.y - half)), 0, int(image_size.y))
+	var x1 := clampi(int(ceil(center.x + half)), 0, int(image_size.x))
+	var y1 := clampi(int(ceil(center.y + half)), 0, int(image_size.y))
+	return Rect2i(x0, y0, maxi(x1 - x0, 0), maxi(y1 - y0, 0))
