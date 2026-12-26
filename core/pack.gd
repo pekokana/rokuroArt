@@ -68,3 +68,61 @@ static func load_pack(path: String) -> Dictionary:
 	result["timeline"] = timeline
 	result["assets"] = assets
 	return result
+
+
+## .rokuro（zip）と .json（タイムライン単体 / manifest+timeline 形式）の両方を開く。
+## プレイヤーの読み込みボタン用。戻り値は load_pack と同じ形。
+static func load_any(path: String) -> Dictionary:
+	if path.to_lower().ends_with(".json"):
+		return load_json(path)
+	return load_pack(path)
+
+
+static func load_json(path: String) -> Dictionary:
+	var result := {"ok": false, "error": "", "manifest": {}, "timeline": {}, "assets": {}}
+	var text := FileAccess.get_file_as_string(path)
+	if text == "":
+		result["error"] = "ファイルを開けませんでした: " + path
+		return result
+	var parsed: Variant = JSON.parse_string(text)
+	if not (parsed is Dictionary):
+		result["error"] = "JSONの解析に失敗しました"
+		return result
+	if parsed.has("timeline"):
+		result["manifest"] = parsed.get("manifest", {})
+		result["timeline"] = parsed["timeline"]
+	elif parsed.has("events"):
+		# タイムライン単体JSON。題名はファイル名から付ける。
+		result["manifest"] = {"title": path.get_file().get_basename(), "author": ""}
+		result["timeline"] = parsed
+	else:
+		result["error"] = "タイムラインJSONではありません（events がありません）"
+		return result
+	result["ok"] = true
+	return result
+
+
+## user:// 配下に保存されたパック（.rokuro / .json）を再帰的に探す。
+## プレイヤーの「保存済みパック」一覧用。パス文字列の配列を返す。
+static func list_packs(root: String = "user://") -> Array:
+	var found: Array = []
+	_scan_packs(root, found)
+	found.sort()
+	return found
+
+
+static func _scan_packs(dir_path: String, found: Array) -> void:
+	var dir := DirAccess.open(dir_path)
+	if dir == null:
+		return
+	dir.list_dir_begin()
+	var name := dir.get_next()
+	while name != "":
+		if not name.begins_with("."):
+			var full := dir_path.path_join(name)
+			if dir.current_is_dir():
+				_scan_packs(full, found)
+			elif name.to_lower().ends_with(".rokuro") or name.to_lower().ends_with(".json"):
+				found.append(full)
+		name = dir.get_next()
+	dir.list_dir_end()
