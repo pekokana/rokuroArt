@@ -87,9 +87,11 @@ func _ready() -> void:
 	dialogue_label.set_anchors_preset(Control.PRESET_BOTTOM_WIDE)
 	dialogue_label.offset_left = 16
 	dialogue_label.offset_right = -16
-	dialogue_label.offset_top = -104
-	dialogue_label.offset_bottom = -44
+	dialogue_label.offset_top = -168
+	dialogue_label.offset_bottom = -80
 	dialogue_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	dialogue_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	dialogue_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	dialogue_label.add_theme_font_size_override("font_size", 28)
 	add_child(dialogue_label)
 
@@ -419,19 +421,26 @@ func _build_panel() -> void:
 	burger_button = burger
 	burger.text = "☰"
 	burger.position = Vector2(10, 10)
-	burger.custom_minimum_size = Vector2(40, 40)
+	burger.custom_minimum_size = Vector2(48, 48)
+	burger.size = Vector2(48, 48)
 	burger.add_theme_font_size_override("font_size", 20)
-	burger.z_index = 60
+	burger.mouse_filter = Control.MOUSE_FILTER_STOP
+	# 説明ラベル等より必ず前面に置き、開閉クリックを吸われないようにする。
+	burger.z_index = 100
 	burger.pressed.connect(func() -> void: _set_panel_visible(not panel.visible))
 	add_child(burger)
 
 	# 常時見える記録バー: ●記録開始→描く・回す→■記録終了→GIF/PNG。
 	record_bar = HBoxContainer.new()
-	record_bar.set_anchors_preset(Control.PRESET_TOP_RIGHT)
-	record_bar.offset_left = -560
+	# ☰ボタン（左上48px）と重ならないよう、バーは x=66 から右端まで。
+	# 以前は右寄せ固定幅550pxで、狭い画面では左へはみ出して
+	# 説明文字が☰に重なり、開閉クリックを塞いでいた。
+	record_bar.set_anchors_preset(Control.PRESET_TOP_WIDE)
+	record_bar.offset_left = 66
 	record_bar.offset_right = -10
 	record_bar.offset_top = 10
 	record_bar.offset_bottom = 50
+	record_bar.alignment = BoxContainer.ALIGNMENT_END
 	record_bar.z_index = 60
 	add_child(record_bar)
 	record_button = Button.new()
@@ -447,6 +456,12 @@ func _build_panel() -> void:
 	record_bar.add_child(discard_button)
 	record_indicator = Label.new()
 	record_indicator.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	record_indicator.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	record_indicator.autowrap_mode = TextServer.AUTOWRAP_OFF
+	record_indicator.clip_text = true
+	record_indicator.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+	record_indicator.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	record_indicator.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	record_bar.add_child(record_indicator)
 
 	panel = PanelContainer.new()
@@ -774,6 +789,9 @@ func _build_panel() -> void:
 	status_label.offset_top = -72
 	status_label.offset_bottom = -8
 	status_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	status_label.clip_text = true
+	# 説明ラベルは表示専用。クリックを吸ってボタンや盤面を塞がない。
+	status_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	var status_bg := StyleBoxFlat.new()
 	status_bg.bg_color = Color(0.09, 0.09, 0.13, 0.85)
 	status_bg.set_corner_radius_all(8)
