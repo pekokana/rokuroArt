@@ -9,10 +9,46 @@ extends RefCounted
 
 const FORMAT := "rokuro-pack"
 const FORMAT_VERSION := 1
+## 既定の保存先（FB3）。res:// はエクスポート版では読み取り専用なので
+## 書き込み先にしない。user:// はOSごとのアプリ用フォルダ。
+const DEFAULT_DIR := "user://packs"
+const RECORDINGS_DIR := "user://recordings"
+
+
+## 題名から安全なファイル名を作る（パス区切り等を除去）。
+static func sanitize_filename(title: String) -> String:
+	var name := title.strip_edges()
+	for bad in ["/", "\\", ":", "*", "?", "\"", "<", ">", "|"]:
+		name = name.replace(bad, "_")
+	name = name.trim_suffix(".rokuro").strip_edges()
+	return name if name != "" else "rokuro-pack"
+
+
+## user://packs/<題名>.rokuro。同名があれば連番を付けて上書きを避ける。
+static func default_pack_path(title: String) -> String:
+	DirAccess.make_dir_recursive_absolute(DEFAULT_DIR)
+	var base := DEFAULT_DIR + "/" + sanitize_filename(title)
+	var path := base + ".rokuro"
+	var n := 2
+	while FileAccess.file_exists(path):
+		path = "%s_%d.rokuro" % [base, n]
+		n += 1
+	return path
+
+
+## 書き込み可能か。res:// は常に不可（エクスポート版で書けない）。
+static func is_writable_path(path: String) -> bool:
+	return path != "" and not path.begins_with("res://")
 
 
 static func save_pack(path: String, manifest: Dictionary, timeline: Dictionary,
 		assets: Dictionary) -> Error:
+	if not is_writable_path(path):
+		push_warning("res:// へは保存できません: " + path)
+		return ERR_FILE_CANT_WRITE
+	var parent := path.get_base_dir()
+	if parent != "":
+		DirAccess.make_dir_recursive_absolute(parent)
 	manifest = manifest.duplicate(true)
 	manifest["format"] = FORMAT
 	manifest["format_version"] = FORMAT_VERSION

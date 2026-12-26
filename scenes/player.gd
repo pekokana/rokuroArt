@@ -417,6 +417,9 @@ func _build_top_bar() -> void:
 		dialog.file_mode = FileDialog.FILE_MODE_OPEN_FILE
 		dialog.filters = PackedStringArray([
 			"*.rokuro ; ロクロパック", "*.json ; タイムラインJSON"])
+		DirAccess.make_dir_recursive_absolute(RokuroPack.DEFAULT_DIR)
+		dialog.current_dir = ProjectSettings.globalize_path(
+			RokuroPack.DEFAULT_DIR)
 		dialog.file_selected.connect(func(path: String) -> void:
 			_open_pack(path)
 			dialog.queue_free())

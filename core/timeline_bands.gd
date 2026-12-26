@@ -4,7 +4,10 @@ extends RefCounted
 ## イベント列を、タイムライン画面に描く「帯」に変換する純粋関数。
 ## GUIなしでテストできる。トラック割り当ては PluginRegistry が正本。
 ##
-## 帯: {"track_id", "start", "end", "label", "event_index", "type"}
+## 帯: {"track_id", "start", "end", "label", "event_index",
+##       "end_event_index", "type"}
+## end_event_index は対の終了イベント（dialogue_hide等）の添字。
+## 対が無い/終端まで開いている帯は -1（インスペクタで終了時刻を編集不可）。
 ## まとめ方:
 ## - scratch_begin〜scratch_end、dialogue_show〜dialogue_hide、
 ##   music_start〜music_stop は1帯（途中の sample は帯にしない）
@@ -31,16 +34,17 @@ static func build(events: Array, registry: PluginRegistry,
 				continue
 			"scratch_begin", "dialogue_show", "music_start":
 				var key := _pair_key(type)
-				_close(open, key, t, bands)
+				# 前の帯が閉じずに次が始まった場合、終了イベントは無い（-1）。
+				_close(open, key, t, bands, -1)
 				open[key] = _band(track, t, t, e, i)
 			"scratch_end", "dialogue_hide", "music_stop":
 				var key := _pair_key(type)
 				if open.has(key):
-					_close(open, key, maxf(t, float(open[key]["start"]) + 0.05), bands)
+					_close(open, key, maxf(t, float(open[key]["start"]) + 0.05), bands, i)
 				else:
 					bands.append(_band(track, t, t + MIN_DURATION, e, i))
 			"background":
-				_close(open, "background", t, bands)
+				_close(open, "background", t, bands, -1)
 				open["background"] = _band(track, t, t, e, i)
 			_:
 				bands.append(_band(track, t, t + MIN_DURATION, e, i))
@@ -71,16 +75,19 @@ static func _band(track: Dictionary, start: float, end: float,
 		"end": end,
 		"label": _label(track, event),
 		"event_index": index,
+		# 点イベントは自分自身が終了。対の帯は _close で上書きされる。
+		"end_event_index": index,
 		"type": str(event.get("type", "")),
 	}
 
 
 static func _close(open: Dictionary, key: String, end: float,
-		bands: Array) -> void:
+		bands: Array, end_event_index: int = -1) -> void:
 	if not open.has(key):
 		return
 	var band: Dictionary = open[key]
 	band["end"] = maxf(end, float(band["start"]) + 0.05)
+	band["end_event_index"] = end_event_index
 	bands.append(band)
 	open.erase(key)
 

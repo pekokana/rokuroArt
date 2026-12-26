@@ -154,8 +154,9 @@ func _toggle_recording() -> void:
 	if recording:
 		recording = false
 		record_button.text = "記録開始"
-		DirAccess.make_dir_recursive_absolute("user://recordings")
-		var path := "user://recordings/timeline_%d.json" % int(Time.get_unix_time_from_system())
+		DirAccess.make_dir_recursive_absolute(RokuroPack.RECORDINGS_DIR)
+		var path := RokuroPack.RECORDINGS_DIR + \
+			"/timeline_%d.json" % int(Time.get_unix_time_from_system())
 		var f := FileAccess.open(path, FileAccess.WRITE)
 		if f:
 			f.store_string(JSON.stringify(timeline.to_dict(), "  "))
@@ -198,9 +199,10 @@ func _export_pack(path: String) -> void:
 	}
 	var err := RokuroPack.save_pack(path, manifest, timeline.to_dict(), assets)
 	if err == OK:
-		_set_status("パック書き出し完了: " + path)
+		_set_status("パック保存完了: %s（%s）" % [path,
+			ProjectSettings.globalize_path(path)])
 	else:
-		_set_status("パック書き出し失敗: error %d" % err)
+		_set_status("パック保存失敗: error %d（%s）" % [err, path])
 
 
 func _pick_file(filters: PackedStringArray, callback: Callable, save: bool = false) -> void:
@@ -208,6 +210,13 @@ func _pick_file(filters: PackedStringArray, callback: Callable, save: bool = fal
 	dialog.access = FileDialog.ACCESS_FILESYSTEM
 	dialog.file_mode = FileDialog.FILE_MODE_SAVE_FILE if save else FileDialog.FILE_MODE_OPEN_FILE
 	dialog.filters = filters
+	# 既定は user://packs（FB3）。res:// へは保存しない。
+	DirAccess.make_dir_recursive_absolute(RokuroPack.DEFAULT_DIR)
+	dialog.current_dir = ProjectSettings.globalize_path(RokuroPack.DEFAULT_DIR)
+	if save:
+		dialog.current_file = RokuroPack.sanitize_filename(
+			title_edit.text if title_edit != null and title_edit.text != ""
+			else "rokuro-pack") + ".rokuro"
 	dialog.file_selected.connect(func(path: String) -> void:
 		callback.call(path)
 		dialog.queue_free())
@@ -377,7 +386,10 @@ func _build_panel() -> void:
 	author_edit = _add_line_edit(box, "作者名")
 	_add_heading(box, "記録と配布")
 	record_button = _add_button(box, "記録開始", _toggle_recording)
-	_add_button(box, "パック（.rokuro）を書き出す", func() -> void:
+	_add_button(box, "パックを保存（user://packs）", func() -> void:
+		_export_pack(RokuroPack.default_pack_path(
+			title_edit.text if title_edit.text != "" else "rokuro-pack")))
+	_add_button(box, "パックを書き出す（場所を選ぶ）", func() -> void:
 		_pick_file(PackedStringArray(["*.rokuro ; ロクロパック"]),
 			_export_pack, true))
 	if RokuroBuild.is_all_in_one():
@@ -833,10 +845,10 @@ func _show_help() -> void:
 回す: 右ドラッグで掴んで回す／盤面の縁を擦るとスクラッチ／ホイール・←→キーで勢い
 設定: ☰でパネル開閉。盤面・ペン・回転・物語・演奏・プラグイン・配布のタブに分かれています
 記録: 配布タブ「記録開始」→描く・回す・セリフ・音楽がタイムラインに入ります
-編集: 演奏タブ「タイムライン画面へ」で帯を見て範囲編集
-開く: 演奏タブ「タイムラインを開く」で .rokuro / 記録JSON を読み込み
+編集: 演奏タブ「タイムライン画面へ」。帯クリックで選択して右の欄で時刻・内容を編集、ドラッグで範囲編集、ホイール/スクロールバーで横移動、Ctrl+ホイールでズーム、Ctrl+ZでUndo
+開く: 演奏タブ「タイムラインを開く」で .rokuro / 記録JSON を読み込み（既定フォルダ user://packs）
 プラグイン: プラグインタブで部品の有効/無効を設定（保存されパックにも入ります）
-配布: 配布タブ「パックを書き出す」で .rokuro を作り、プレイヤーで再生できます
+保存: 配布タブ「パックを保存（user://packs）」が既定の保存先。「書き出す（場所を選ぶ）」で任意の場所へ .rokuro を保存できます。記録JSONは user://recordings、設定は user://rokuro_settings.cfg。res://（アプリ本体）へは保存しません
 詳しい説明書: docs/manual.md"""
 	dialog.add_child(label)
 	add_child(dialog)

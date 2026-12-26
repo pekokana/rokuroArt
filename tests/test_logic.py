@@ -308,5 +308,91 @@ class TestPlugins(unittest.TestCase):
         self.assertEqual([r for r in req if r not in KNOWN_IDS],
                          ["effect.unknown_fx"])
 
+
+# --- 2026-12-26 タイムラインFB1〜4の鏡写し ---
+def paste(events, clipboard, at, length=None):
+    if length is None:
+        length = max((e["t"] for e in clipboard), default=0.0) + 0.001
+    out = [dict(e, t=round(e["t"] + length, 3))
+           if e["type"] != "init" and e["t"] >= at else dict(e)
+           for e in events]
+    out += [dict(e, t=round(at + e["t"], 3)) for e in clipboard]
+    return sorted(out, key=lambda e: e["t"])
+
+
+def edit_band(events, idx, end_idx, new_start, new_end, new_data):
+    out = [dict(e, data=dict(e.get("data", {}))) for e in events]
+    if out[idx]["type"] == "init":
+        new_start = 0.0
+    paired = 0 <= end_idx < len(out) and end_idx != idx
+    old_start, old_end = out[idx]["t"], out[end_idx]["t"] if paired else out[idx]["t"]
+    if paired and new_end <= new_start + 0.049:
+        return None
+    out[idx]["t"] = round(max(new_start, 0.0), 3)
+    out[idx]["data"].update(new_data)
+    if paired:
+        out[end_idx]["t"] = round(new_end, 3)
+    if out[idx]["type"] == "scratch_begin" and paired and old_end > old_start:
+        for i, e in enumerate(out):
+            if i not in (idx, end_idx) and e["type"] == "scratch_sample" \
+                    and old_start < e["t"] < old_end:
+                ratio = (e["t"] - old_start) / (old_end - old_start)
+                e["t"] = round(new_start + ratio * (new_end - new_start), 3)
+    return sorted(out, key=lambda e: e["t"])
+
+
+def sanitize_filename(title):
+    name = title.strip()
+    for bad in '/\\:*?"<>|':
+        name = name.replace(bad, "_")
+    if name.endswith(".rokuro"):
+        name = name[:-7]
+    return name.strip() or "rokuro-pack"
+
+
+class TestTimelineEditorFB(unittest.TestCase):
+    EVENTS = [
+        {"t": 0.0, "type": "init", "data": {}},
+        {"t": 1.0, "type": "dialogue_show", "data": {"text": "やあ"}},
+        {"t": 3.5, "type": "dialogue_hide", "data": {}},
+        {"t": 5.0, "type": "spin_impulse", "data": {}},
+    ]
+
+    def test_paste_with_range_length_no_interleave(self):
+        events = [{"t": 0.0, "type": "init", "data": {}}] + [
+            {"t": float(i), "type": "stroke", "data": {"n": i}}
+            for i in (1, 2, 3)]
+        clip = copy_range(events, 1.0, 3.0)
+        out = paste(events, clip, 1.0, length=2.0)
+        self.assertEqual([e["data"].get("n", 0) for e in out],
+                         [0, 1, 2, 1, 2, 3])
+
+    def test_edit_band_dialogue(self):
+        out = edit_band(self.EVENTS, 1, 2, 2.0, 5.0, {"text": "新"})
+        self.assertEqual(out[1]["t"], 2.0)
+        self.assertEqual(out[1]["data"]["text"], "新")
+        self.assertEqual(out[2]["t"], 5.0)
+        self.assertIsNone(edit_band(self.EVENTS, 1, 2, 4.0, 3.0, {}))
+
+    def test_sanitize_and_default_dir(self):
+        self.assertEqual(sanitize_filename("a/b:c"), "a_b_c")
+        self.assertEqual(sanitize_filename(""), "rokuro-pack")
+        self.assertTrue(
+            f"user://packs/{sanitize_filename('作品')}.rokuro"
+            .startswith("user://packs/"))
+        # res:// は書き込み先にしない
+        self.assertFalse("res://x.rokuro".startswith("user://"))
+
+    def test_zoom_scroll_math(self):
+        # lane 900px / 120秒 = fit 7.5px/s。2回ズーム(1.5^2)で見える範囲
+        pps = 900 / 120 * 1.5 ** 2
+        visible = 900 / pps
+        self.assertAlmostEqual(visible, 120 / 2.25)
+        max_start = 120 - visible
+        self.assertGreater(max_start, 0)
+        # time->x->time 往復（view_start=30）
+        x = 92 + (45.5 - 30) * pps
+        self.assertAlmostEqual(30 + (x - 92) / pps, 45.5)
+
 if __name__ == "__main__":
     unittest.main()

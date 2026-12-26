@@ -103,3 +103,13 @@ assets/         背景画像・音声などのバイト列（元のファイル�
   書き出し時にイベント列から自動算出する。プレイヤーは不足プラグインを
   警告し、未知のイベント型は読み飛ばす（落とさない）。
   プラグインの作り方は [plugin-guide.md](plugin-guide.md)。
+
+## 保存先（2026-12-26 FB3）
+
+- 既定の保存先は `user://packs/<題名>.rokuro`（`RokuroPack.DEFAULT_DIR`）。
+  同名ファイルがあるときは連番を付けて上書きを避ける。
+- ファイルダイアログから任意の場所へ書き出し/読み込みもできる
+  （ダイアログの初期フォルダは `user://packs`）。
+- `res://` へは保存しない（エクスポート版で読み取り専用のため。
+  `RokuroPack.save_pack` が `ERR_FILE_CANT_WRITE` を返す）。
+- 記録JSONは `user://recordings/`、設定は `user://rokuro_settings.cfg`。
