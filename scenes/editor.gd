@@ -379,6 +379,8 @@ func _build_panel() -> void:
 	var tab_play := _make_tab(tabs, "演奏")
 	var tab_plugins := _make_tab(tabs, "プラグイン")
 	var tab_share := _make_tab(tabs, "配布")
+	var tab_gif := _make_tab(tabs, "GIF出力")
+	var tab_png := _make_tab(tabs, "PNGタイムラプス")
 
 	var box := tab_share
 	_add_heading(box, "ロクロアート エディタ")
@@ -401,6 +403,37 @@ func _build_panel() -> void:
 	_add_heading(box, "配布情報")
 	license_edit = _add_line_edit(box, "ライセンス（例: remix-ok / cc-by）")
 	credit_edit = _add_line_edit(box, "クレジット")
+
+	box = tab_gif
+	_add_heading(box, "GIF出力")
+	var gif_note := Label.new()
+	gif_note.text = "記録したタイムラインを10fps・無限ループのGIFに書き出します。保存先は選べます（既定 user://packs）。"
+	gif_note.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	box.add_child(gif_note)
+	var gif_width_select := OptionButton.new()
+	for label in ["GIF幅320", "GIF幅480", "GIF幅720"]:
+		gif_width_select.add_item(label)
+	gif_width_select.selected = 1
+	box.add_child(gif_width_select)
+	_add_button(box, "GIFを書き出す（場所を選ぶ）", func() -> void:
+		_pick_export_file("*.gif ; GIF画像", "rokuro.gif", func(path: String) -> void:
+			_export_gif_editor([320, 480, 720][gif_width_select.selected], path)))
+	_add_button(box, "GIFを保存（user://packs）", func() -> void:
+		DirAccess.make_dir_recursive_absolute(RokuroPack.DEFAULT_DIR)
+		_export_gif_editor([320, 480, 720][gif_width_select.selected],
+			RokuroPack.DEFAULT_DIR + "/rokuro_%d.gif" % int(Time.get_unix_time_from_system())))
+
+	box = tab_png
+	_add_heading(box, "PNGタイムラプス出力")
+	var png_note := Label.new()
+	png_note.text = "記録したタイムラインを連番PNGに書き出します。保存先フォルダは user://frames_時刻 です。"
+	png_note.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	box.add_child(png_note)
+	var png_fps_spin := _add_spin(box, "フレーム間隔 (fps)", 15.0, 30.0)
+	png_fps_spin.min_value = 1.0
+	png_fps_spin.step = 1.0
+	_add_button(box, "連番PNGを書き出す", func() -> void:
+		_export_png_timelapse(png_fps_spin.value))
 
 	box = tab_disk
 	_add_heading(box, "盤面")
@@ -613,8 +646,15 @@ func _build_panel() -> void:
 	status_label.set_anchors_preset(Control.PRESET_BOTTOM_WIDE)
 	status_label.offset_left = 16
 	status_label.offset_right = -16
-	status_label.offset_top = -36
+	# ヒントは横書き2行分確保する（1行分だと折り返しが縦に切れて読めない）。
+	status_label.offset_top = -72
 	status_label.offset_bottom = -8
+	status_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	var status_bg := StyleBoxFlat.new()
+	status_bg.bg_color = Color(0.09, 0.09, 0.13, 0.85)
+	status_bg.set_corner_radius_all(8)
+	status_bg.set_content_margin_all(8)
+	status_label.add_theme_stylebox_override("normal", status_bg)
 	add_child(status_label)
 	_apply_plugin_settings()
 	_set_panel_visible(panel.visible)
@@ -670,6 +710,78 @@ func _add_spin(box: VBoxContainer, label_text: String, value: float,
 	spin.value = value
 	box.add_child(spin)
 	return spin
+
+
+func _pick_export_file(filter: String, filename: String, callback: Callable) -> void:
+	var dialog := FileDialog.new()
+	dialog.access = FileDialog.ACCESS_FILESYSTEM
+	dialog.file_mode = FileDialog.FILE_MODE_SAVE_FILE
+	dialog.filters = PackedStringArray([filter])
+	DirAccess.make_dir_recursive_absolute(RokuroPack.DEFAULT_DIR)
+	dialog.current_dir = ProjectSettings.globalize_path(RokuroPack.DEFAULT_DIR)
+	dialog.current_file = filename
+	dialog.file_selected.connect(func(path: String) -> void:
+		callback.call(path)
+		dialog.queue_free())
+	dialog.canceled.connect(dialog.queue_free)
+	add_child(dialog)
+	dialog.popup_centered(Vector2i(900, 600))
+
+
+## 書き出し用にパネル等を隠して各時刻の画面を撮る。
+func _capture_frames(fps: float) -> Array:
+	var frames: Array = []
+	var duration := timeline.duration()
+	if duration <= 0.0:
+		return frames
+	var was_playing := preview_playing
+	preview_playing = false
+	_set_panel_visible(false)
+	status_label.visible = false
+	var count := int(duration * fps) + 1
+	for i in range(count):
+		_rebuild_preview(float(i) / fps)
+		await get_tree().process_frame
+		await RenderingServer.frame_post_draw
+		frames.append(get_viewport().get_texture().get_image())
+	_rebuild_preview(0.0)
+	canvas.auto_step = true
+	preview_playing = was_playing
+	_set_panel_visible(true)
+	return frames
+
+
+func _export_gif_editor(target_width: int, path: String) -> void:
+	if timeline.duration() <= 0.0:
+		_set_status("GIF出力: 先に記録するかタイムラインを読み込んでください")
+		return
+	var fps := 10.0
+	var captured := await _capture_frames(fps)
+	var frames: Array = []
+	for img in captured:
+		var target_h := int(float(img.get_height()) * target_width / img.get_width())
+		img.resize(target_width, target_h, Image.INTERPOLATE_BILINEAR)
+		frames.append(img)
+	var bytes := GifEncoder.encode(frames, int(100.0 / fps), true)
+	var f := FileAccess.open(path, FileAccess.WRITE)
+	if f:
+		f.store_buffer(bytes)
+		f.close()
+		_set_status("GIF書き出し完了: %dフレーム、%.1fKB -> %s" % [frames.size(), bytes.size() / 1024.0, path])
+	else:
+		_set_status("GIF書き出し失敗: " + path)
+
+
+func _export_png_timelapse(fps: float) -> void:
+	if timeline.duration() <= 0.0:
+		_set_status("PNGタイムラプス: 先に記録するかタイムラインを読み込んでください")
+		return
+	var dir := "user://frames_%d" % int(Time.get_unix_time_from_system())
+	DirAccess.make_dir_recursive_absolute(dir)
+	var frames := await _capture_frames(maxf(fps, 1.0))
+	for i in range(frames.size()):
+		frames[i].save_png("%s/frame_%04d.png" % [dir, i])
+	_set_status("連番PNG書き出し完了: %d枚 -> %s" % [frames.size(), dir])
 
 
 ## プレビュー再生。再生しながら描く・回すと、その時刻にイベントが追記される
@@ -843,7 +955,7 @@ func _show_help() -> void:
 	label.custom_minimum_size = Vector2(560, 420)
 	label.text = """描く: 左ドラッグ（指1本）
 回す: 右ドラッグで掴んで回す／盤面の縁を擦るとスクラッチ／ホイール・←→キーで勢い
-設定: ☰でパネル開閉。盤面・ペン・回転・物語・演奏・プラグイン・配布のタブに分かれています
+設定: ☰でパネル開閉。盤面・ペン・回転・物語・演奏・プラグイン・配布・GIF出力・PNGタイムラプスのタブに分かれています
 記録: 配布タブ「記録開始」→描く・回す・セリフ・音楽がタイムラインに入ります
 編集: 演奏タブ「タイムライン画面へ」。帯クリックで選択して右の欄で時刻・内容を編集、ドラッグで範囲編集、ホイール/スクロールバーで横移動、Ctrl+ホイールでズーム、Ctrl+ZでUndo
 開く: 演奏タブ「タイムラインを開く」で .rokuro / 記録JSON を読み込み（既定フォルダ user://packs）
