@@ -11,6 +11,8 @@ var canvas: DiskCanvas
 var background_rect: TextureRect
 var dialogue_label: Label
 var status_label: Label
+var gif_result_label: Label
+var png_result_label: Label
 var audio: AudioStreamPlayer
 
 var timeline := RokuroTimeline.new()
@@ -276,6 +278,7 @@ func _set_music(path: String) -> void:
 
 func _set_status(text: String) -> void:
 	status_label.text = text
+	status_label.visible = true
 
 
 func _set_panel_visible(on: bool) -> void:
@@ -407,7 +410,7 @@ func _build_panel() -> void:
 	box = tab_gif
 	_add_heading(box, "GIF出力")
 	var gif_note := Label.new()
-	gif_note.text = "記録したタイムラインを10fps・無限ループのGIFに書き出します。保存先は選べます（既定 user://packs）。"
+	gif_note.text = "手順: ①幅を選ぶ ②下の「GIF書き出しを実行」を押す ③保存ダイアログで保存先とファイル名を決めて「保存」を押した時点で書き出しが始まります。キャンセルすると保存されません。完了するとこのタブに保存先・フレーム数・容量が表示されます。"
 	gif_note.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	box.add_child(gif_note)
 	var gif_width_select := OptionButton.new()
@@ -415,25 +418,41 @@ func _build_panel() -> void:
 		gif_width_select.add_item(label)
 	gif_width_select.selected = 1
 	box.add_child(gif_width_select)
-	_add_button(box, "GIFを書き出す（場所を選ぶ）", func() -> void:
+	_add_button(box, "GIF書き出しを実行（保存先とファイル名を選ぶ）", func() -> void:
 		_pick_export_file("*.gif ; GIF画像", "rokuro.gif", func(path: String) -> void:
 			_export_gif_editor([320, 480, 720][gif_width_select.selected], path)))
-	_add_button(box, "GIFを保存（user://packs）", func() -> void:
+	_add_button(box, "GIF書き出しを実行（user://packsへ即保存）", func() -> void:
 		DirAccess.make_dir_recursive_absolute(RokuroPack.DEFAULT_DIR)
 		_export_gif_editor([320, 480, 720][gif_width_select.selected],
 			RokuroPack.DEFAULT_DIR + "/rokuro_%d.gif" % int(Time.get_unix_time_from_system())))
 
+	gif_result_label = Label.new()
+	gif_result_label.text = "まだ書き出していません。"
+	gif_result_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	box.add_child(gif_result_label)
+
 	box = tab_png
 	_add_heading(box, "PNGタイムラプス出力")
 	var png_note := Label.new()
-	png_note.text = "記録したタイムラインを連番PNGに書き出します。保存先フォルダは user://frames_時刻 です。"
+	png_note.text = "手順: ①fpsとファイル名の頭（接頭辞）を決める ②下の「連番PNG書き出しを実行」を押す ③保存先フォルダを選んだ時点で書き出しが始まります。キャンセルすると保存されません。ファイル名は 接頭辞_0000.png の形です。完了するとこのタブに保存先・枚数・容量が表示されます。"
 	png_note.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	box.add_child(png_note)
 	var png_fps_spin := _add_spin(box, "フレーム間隔 (fps)", 15.0, 30.0)
 	png_fps_spin.min_value = 1.0
 	png_fps_spin.step = 1.0
-	_add_button(box, "連番PNGを書き出す", func() -> void:
-		_export_png_timelapse(png_fps_spin.value))
+	var png_prefix_edit := _add_line_edit(box, "ファイル名の接頭辞（例: frame）")
+	png_prefix_edit.text = "frame"
+	_add_button(box, "連番PNG書き出しを実行（保存先フォルダを選ぶ）", func() -> void:
+		_pick_export_dir(func(dir: String) -> void:
+			_export_png_timelapse(png_fps_spin.value, dir, png_prefix_edit.text)))
+	_add_button(box, "連番PNG書き出しを実行（user://へ即保存）", func() -> void:
+		_export_png_timelapse(png_fps_spin.value,
+			"user://frames_%d" % int(Time.get_unix_time_from_system()),
+			png_prefix_edit.text))
+	png_result_label = Label.new()
+	png_result_label.text = "まだ書き出していません。"
+	png_result_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	box.add_child(png_result_label)
 
 	box = tab_disk
 	_add_heading(box, "盤面")
@@ -723,7 +742,25 @@ func _pick_export_file(filter: String, filename: String, callback: Callable) -> 
 	dialog.file_selected.connect(func(path: String) -> void:
 		callback.call(path)
 		dialog.queue_free())
-	dialog.canceled.connect(dialog.queue_free)
+	dialog.canceled.connect(func() -> void:
+		_set_status("書き出しをキャンセルしました。保存されていません。")
+		dialog.queue_free())
+	add_child(dialog)
+	dialog.popup_centered(Vector2i(900, 600))
+
+
+func _pick_export_dir(callback: Callable) -> void:
+	var dialog := FileDialog.new()
+	dialog.access = FileDialog.ACCESS_FILESYSTEM
+	dialog.file_mode = FileDialog.FILE_MODE_OPEN_DIR
+	DirAccess.make_dir_recursive_absolute(RokuroPack.DEFAULT_DIR)
+	dialog.current_dir = ProjectSettings.globalize_path(RokuroPack.DEFAULT_DIR)
+	dialog.dir_selected.connect(func(dir: String) -> void:
+		callback.call(dir)
+		dialog.queue_free())
+	dialog.canceled.connect(func() -> void:
+		_set_status("書き出しをキャンセルしました。保存されていません。")
+		dialog.queue_free())
 	add_child(dialog)
 	dialog.popup_centered(Vector2i(900, 600))
 
@@ -756,6 +793,9 @@ func _export_gif_editor(target_width: int, path: String) -> void:
 		_set_status("GIF出力: 先に記録するかタイムラインを読み込んでください")
 		return
 	var fps := 10.0
+	_set_status("GIF書き出し中… 完了表示が出るまで待ってください。保存先: " + path)
+	if gif_result_label:
+		gif_result_label.text = "書き出し中… 保存先: " + path
 	var captured := await _capture_frames(fps)
 	var frames: Array = []
 	for img in captured:
@@ -767,21 +807,35 @@ func _export_gif_editor(target_width: int, path: String) -> void:
 	if f:
 		f.store_buffer(bytes)
 		f.close()
-		_set_status("GIF書き出し完了: %dフレーム、%.1fKB -> %s" % [frames.size(), bytes.size() / 1024.0, path])
+		var msg := "GIF書き出し完了: %dフレーム、%.1fKB -> %s" % [frames.size(), bytes.size() / 1024.0, path]
+		_set_status(msg)
+		if gif_result_label:
+			gif_result_label.text = msg
 	else:
 		_set_status("GIF書き出し失敗: " + path)
+		if gif_result_label:
+			gif_result_label.text = "GIF書き出し失敗: " + path
 
 
-func _export_png_timelapse(fps: float) -> void:
+func _export_png_timelapse(fps: float, dir: String, prefix: String = "frame") -> void:
 	if timeline.duration() <= 0.0:
 		_set_status("PNGタイムラプス: 先に記録するかタイムラインを読み込んでください")
 		return
-	var dir := "user://frames_%d" % int(Time.get_unix_time_from_system())
+	var safe_prefix := RokuroPack.sanitize_filename(prefix) if prefix.strip_edges() != "" else "frame"
 	DirAccess.make_dir_recursive_absolute(dir)
+	_set_status("連番PNG書き出し中… 完了表示が出るまで待ってください。保存先: " + dir)
+	if png_result_label:
+		png_result_label.text = "書き出し中… 保存先: " + dir
 	var frames := await _capture_frames(maxf(fps, 1.0))
+	var total_bytes := 0
 	for i in range(frames.size()):
-		frames[i].save_png("%s/frame_%04d.png" % [dir, i])
-	_set_status("連番PNG書き出し完了: %d枚 -> %s" % [frames.size(), dir])
+		var path := "%s/%s_%04d.png" % [dir, safe_prefix, i]
+		frames[i].save_png(path)
+		total_bytes += FileAccess.get_file_as_bytes(path).size()
+	var msg := "連番PNG書き出し完了: %d枚、%.1fKB -> %s/%s_0000.png 〜" % [frames.size(), total_bytes / 1024.0, dir, safe_prefix]
+	_set_status(msg)
+	if png_result_label:
+		png_result_label.text = msg
 
 
 ## プレビュー再生。再生しながら描く・回すと、その時刻にイベントが追記される
