@@ -357,9 +357,9 @@ func _build_controls() -> void:
 	add_child(export_bar)
 
 	var export_button := Button.new()
-	export_button.text = "連番PNG書き出し"
+	export_button.text = "連番PNG書き出しを実行（保存先を選ぶ）"
 	export_button.custom_minimum_size = Vector2(180, 36)
-	export_button.pressed.connect(_export_frames)
+	export_button.pressed.connect(_pick_frames_dir)
 	export_bar.add_child(export_button)
 
 	var gif_size_select := OptionButton.new()
@@ -368,10 +368,10 @@ func _build_controls() -> void:
 	gif_size_select.selected = 1
 	export_bar.add_child(gif_size_select)
 	var gif_button := Button.new()
-	gif_button.text = "GIF書き出し"
+	gif_button.text = "GIF書き出しを実行（保存先を選ぶ）"
 	gif_button.custom_minimum_size = Vector2(160, 36)
 	gif_button.pressed.connect(func() -> void:
-		_export_gif([320, 480, 720][gif_size_select.selected]))
+		_pick_gif_file([320, 480, 720][gif_size_select.selected]))
 	export_bar.add_child(gif_button)
 
 	# 分離書き出し（player_only）にはエディタ／メニューが無いので出さない。
@@ -577,10 +577,41 @@ func _refresh_playback() -> void:
 ## タイムラプス用に固定ステップで進めながら画面を連番PNGに書き出す。
 ## 縦動画用に中央を9:16で切り抜く。GIF/動画化は tools/frames_to_gif.py または
 ## ffmpeg（docs/extensions-roadmap.md 参照）。
-func _export_frames() -> void:
+func _pick_frames_dir() -> void:
+	var dialog := FileDialog.new()
+	dialog.access = FileDialog.ACCESS_FILESYSTEM
+	dialog.file_mode = FileDialog.FILE_MODE_OPEN_DIR
+	dialog.dir_selected.connect(func(dir: String) -> void:
+		_export_frames(dir)
+		dialog.queue_free())
+	dialog.canceled.connect(func() -> void:
+		_set_status("書き出しをキャンセルしました。保存されていません。")
+		dialog.queue_free())
+	add_child(dialog)
+	dialog.popup_centered(Vector2i(900, 600))
+
+
+func _pick_gif_file(target_width: int) -> void:
+	var dialog := FileDialog.new()
+	dialog.access = FileDialog.ACCESS_FILESYSTEM
+	dialog.file_mode = FileDialog.FILE_MODE_SAVE_FILE
+	dialog.filters = PackedStringArray(["*.gif ; GIF画像"])
+	dialog.current_file = "rokuro.gif"
+	dialog.file_selected.connect(func(path: String) -> void:
+		_export_gif(target_width, path)
+		dialog.queue_free())
+	dialog.canceled.connect(func() -> void:
+		_set_status("書き出しをキャンセルしました。保存されていません。")
+		dialog.queue_free())
+	add_child(dialog)
+	dialog.popup_centered(Vector2i(900, 600))
+
+
+func _export_frames(dir: String) -> void:
 	if duration <= 0.0:
+		_set_status("連番PNG: 先にパックを読み込んでください")
 		return
-	var dir := "user://frames_%d" % int(Time.get_unix_time_from_system())
+	_set_status("連番PNG書き出し中… 完了表示が出るまで待ってください。保存先: " + dir)
 	DirAccess.make_dir_recursive_absolute(dir)
 	var was_playing := playing
 	playing = false
@@ -599,14 +630,16 @@ func _export_frames() -> void:
 		img.save_png("%s/frame_%04d.png" % [dir, i])
 	_rebuild(0.0)
 	playing = was_playing
-	_set_status("連番PNG書き出し完了: %d枚 -> %s" % [frames, dir])
+	_set_status("連番PNG書き出し完了: %d枚 -> %s/frame_0000.png 〜" % [frames, dir])
 
 
 ## アニメーションGIFを直接書き出す（note等への掲載用）。
 ## 連番PNG書き出しは従来どおり残す。10fps、指定幅へ縮小、無限ループ。
-func _export_gif(target_width: int) -> void:
+func _export_gif(target_width: int, path: String) -> void:
 	if duration <= 0.0:
+		_set_status("GIF: 先にパックを読み込んでください")
 		return
+	_set_status("GIF書き出し中… 完了表示が出るまで待ってください。保存先: " + path)
 	var was_playing := playing
 	playing = false
 	var fps := 10.0
@@ -621,7 +654,6 @@ func _export_gif(target_width: int) -> void:
 		img.resize(target_width, target_h, Image.INTERPOLATE_BILINEAR)
 		frames.append(img)
 	var bytes := GifEncoder.encode(frames, int(100.0 / fps), true)
-	var path := "user://rokuro_%d.gif" % int(Time.get_unix_time_from_system())
 	var f := FileAccess.open(path, FileAccess.WRITE)
 	if f:
 		f.store_buffer(bytes)
