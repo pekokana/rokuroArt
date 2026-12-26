@@ -58,7 +58,17 @@ func _ready() -> void:
 	add_child(audio)
 
 	title_label = Label.new()
-	title_label.position = Vector2(16, 12)
+	# 幅未指定だと折り返しで縦書き状に潰れるため、横いっぱいの帯として置く。
+	title_label.set_anchors_preset(Control.PRESET_TOP_WIDE)
+	title_label.offset_left = 16
+	title_label.offset_right = -16
+	title_label.offset_top = 8
+	title_label.offset_bottom = 44
+	title_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	title_label.autowrap_mode = TextServer.AUTOWRAP_OFF
+	title_label.clip_text = true
+	title_label.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+	title_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	title_label.add_theme_font_size_override("font_size", 24)
 	add_child(title_label)
 
@@ -66,9 +76,11 @@ func _ready() -> void:
 	dialogue_label.set_anchors_preset(Control.PRESET_BOTTOM_WIDE)
 	dialogue_label.offset_left = 16
 	dialogue_label.offset_right = -16
-	dialogue_label.offset_top = -164
-	dialogue_label.offset_bottom = -104
+	dialogue_label.offset_top = -228
+	dialogue_label.offset_bottom = -156
 	dialogue_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	dialogue_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	dialogue_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	dialogue_label.add_theme_font_size_override("font_size", 28)
 	add_child(dialogue_label)
 
@@ -392,9 +404,17 @@ func _build_controls() -> void:
 	status_label.set_anchors_preset(Control.PRESET_BOTTOM_WIDE)
 	status_label.offset_left = 16
 	status_label.offset_right = -16
-	status_label.offset_top = -132
+	status_label.offset_top = -148
 	status_label.offset_bottom = -104
 	status_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	status_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	status_label.clip_text = true
+	status_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var status_bg := StyleBoxFlat.new()
+	status_bg.bg_color = Color(0.09, 0.09, 0.13, 0.85)
+	status_bg.set_corner_radius_all(8)
+	status_bg.set_content_margin_all(8)
+	status_label.add_theme_stylebox_override("normal", status_bg)
 	add_child(status_label)
 
 	_build_top_bar()
@@ -417,7 +437,12 @@ func _set_speed(v: float) -> void:
 ## 読み込みボタンは下部バーだと埋もれるので、左上に大きく置く（FB1）。
 func _build_top_bar() -> void:
 	var bar := HBoxContainer.new()
-	bar.position = Vector2(16, 52)
+	bar.set_anchors_preset(Control.PRESET_TOP_WIDE)
+	bar.offset_left = 16
+	bar.offset_right = -16
+	bar.offset_top = 52
+	bar.offset_bottom = 100
+	bar.z_index = 100
 	add_child(bar)
 
 	var open_button := Button.new()
