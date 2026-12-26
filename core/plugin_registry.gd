@@ -41,6 +41,11 @@ const BUILTIN_PATHS: Array[String] = [
 
 var _plugins: Dictionary = {}  # id -> 定義Dictionary
 var _order: Array[String] = []  # 登録順（トラック表示順に使う）
+var _enabled: Dictionary = {}  # id -> bool（エディタでの有効/無効）
+
+## 基盤プラグイン。無効にすると描く・回す・盤面設定自体が壊れるので常時有効。
+const CORE_IDS: Array[String] = ["track.stroke", "track.rotation",
+	"track.disk_settings"]
 
 
 ## 同梱プラグインを全部登録した登録簿を作る。
@@ -69,6 +74,7 @@ func register(definition: Dictionary) -> String:
 		return "track には event_types が必要です: " + id
 	_plugins[id] = definition.duplicate()
 	_order.append(id)
+	_enabled[id] = true
 	return ""
 
 
@@ -77,6 +83,7 @@ func unregister(id: String) -> bool:
 		return false
 	_plugins.erase(id)
 	_order.erase(id)
+	_enabled.erase(id)
 	return true
 
 
@@ -162,3 +169,34 @@ func unknown_event_types(events: Array) -> Array:
 		if type != "" and type not in known and type not in out:
 			out.append(type)
 	return out
+
+
+## 基盤プラグインか（常時有効・トグル不可）。
+func is_core(id: String) -> bool:
+	return id in CORE_IDS
+
+
+## 有効/無効を設定する。基盤プラグインは無効にできない。
+func set_enabled(id: String, on: bool) -> void:
+	if not _plugins.has(id):
+		return
+	_enabled[id] = true if is_core(id) else on
+
+
+func is_enabled(id: String) -> bool:
+	return bool(_enabled.get(id, true))
+
+
+## 設定として保存できる形 {id: bool}。user:// 設定とパック manifest の
+## settings.plugins に入れる。
+func settings_dict() -> Dictionary:
+	var out := {}
+	for id in _order:
+		out[id] = is_enabled(id)
+	return out
+
+
+## 保存した設定を反映する。未知IDは無視、基盤は常時有効に戻る。
+func apply_settings(settings: Dictionary) -> void:
+	for id in settings.keys():
+		set_enabled(str(id), bool(settings[id]))
