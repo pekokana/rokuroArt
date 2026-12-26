@@ -39,3 +39,13 @@ func test_restart_clears_previous_segment() -> void:
 	cap.start(1000, 5.0)
 	assert_eq(cap.frame_count(), 0, "撮り直しで前回分は消える")
 	assert_eq(cap.delay_cs(), 20)
+
+
+func test_crop_rect_around_disk() -> void:
+	# 盤面中心(576,304)半径242、余白16 -> 一辺516の正方形
+	var r := RecordCapture.crop_rect(Vector2(576, 304), 242.0, Vector2(1152, 648))
+	assert_eq(r, Rect2i(318, 46, 516, 516))
+	# 画像端ではみ出さない
+	var r2 := RecordCapture.crop_rect(Vector2(100, 100), 242.0, Vector2(800, 600))
+	assert_eq(r2.position, Vector2i(0, 0))
+	assert_true(r2.end.x <= 800 and r2.end.y <= 600)
