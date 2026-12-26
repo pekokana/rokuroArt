@@ -114,3 +114,24 @@ func test_pack_manifest_required_plugins_round_trip() -> void:
 	# 不足プラグインのある環境を模す: 空の登録簿では全部不足になる
 	var empty := PluginRegistry.new()
 	assert_eq(empty.missing(required).size(), required.size())
+
+
+func test_plugin_enabled_settings_round_trip() -> void:
+	var registry := PluginRegistry.create_default()
+	assert_true(registry.is_enabled("effect.sparkle"))
+	registry.set_enabled("effect.sparkle", false)
+	registry.set_enabled("tool.stamp_pen", false)
+	assert_false(registry.is_enabled("effect.sparkle"))
+	# 基盤は無効にできない
+	registry.set_enabled("track.stroke", false)
+	assert_true(registry.is_enabled("track.stroke"))
+	assert_true(registry.is_core("track.stroke"))
+	var saved := registry.settings_dict()
+	var other := PluginRegistry.create_default()
+	other.apply_settings(saved)
+	assert_false(other.is_enabled("effect.sparkle"))
+	assert_false(other.is_enabled("tool.stamp_pen"))
+	assert_true(other.is_enabled("track.dialogue"))
+	# 未知IDは無視される
+	other.apply_settings({"no.such": false})
+	assert_true(other.is_enabled("track.dialogue"))
