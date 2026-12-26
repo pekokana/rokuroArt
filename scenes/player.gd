@@ -346,21 +346,33 @@ func _build_controls() -> void:
 		loop_button.text = "ループ: ON" if loop_enabled else "ループ: OFF")
 	bar.add_child(loop_button)
 
+	# 書き出し系は2段目へ（下部バー1段だとボタンが画面外へ溢れて
+	# GIF書き出しが見えなくなるため）。
+	var export_bar := HBoxContainer.new()
+	export_bar.set_anchors_preset(Control.PRESET_BOTTOM_WIDE)
+	export_bar.offset_left = 16
+	export_bar.offset_right = -16
+	export_bar.offset_top = -100
+	export_bar.offset_bottom = -60
+	add_child(export_bar)
+
 	var export_button := Button.new()
 	export_button.text = "連番PNG書き出し"
+	export_button.custom_minimum_size = Vector2(180, 36)
 	export_button.pressed.connect(_export_frames)
-	bar.add_child(export_button)
+	export_bar.add_child(export_button)
 
 	var gif_size_select := OptionButton.new()
 	for label in ["GIF幅320", "GIF幅480", "GIF幅720"]:
 		gif_size_select.add_item(label)
 	gif_size_select.selected = 1
-	bar.add_child(gif_size_select)
+	export_bar.add_child(gif_size_select)
 	var gif_button := Button.new()
 	gif_button.text = "GIF書き出し"
+	gif_button.custom_minimum_size = Vector2(160, 36)
 	gif_button.pressed.connect(func() -> void:
 		_export_gif([320, 480, 720][gif_size_select.selected]))
-	bar.add_child(gif_button)
+	export_bar.add_child(gif_button)
 
 	# 分離書き出し（player_only）にはエディタ／メニューが無いので出さない。
 	if RokuroBuild.is_all_in_one():
@@ -380,8 +392,9 @@ func _build_controls() -> void:
 	status_label.set_anchors_preset(Control.PRESET_BOTTOM_WIDE)
 	status_label.offset_left = 16
 	status_label.offset_right = -16
-	status_label.offset_top = -84
-	status_label.offset_bottom = -56
+	status_label.offset_top = -132
+	status_label.offset_bottom = -104
+	status_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	add_child(status_label)
 
 	_build_top_bar()
