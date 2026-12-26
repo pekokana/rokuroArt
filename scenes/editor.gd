@@ -36,6 +36,14 @@ var shape_select: OptionButton
 var pen_select: OptionButton
 var story_buttons: Array[Button] = []
 const PLUGIN_SETTINGS_PATH := "user://rokuro_settings.cfg"
+var capture := RecordCapture.new()
+var record_bar: HBoxContainer
+var record_indicator: Label
+var discard_button: Button
+var burger_button: Button
+var gif_segment_button: Button
+var png_segment_button: Button
+var _capturing_frame: bool = false
 var preview_playing: bool = false
 var preview_time: float = 0.0
 var preview_button: Button
@@ -128,6 +136,11 @@ func _record(type: String, data: Dictionary = {}) -> void:
 
 
 func _process(delta: float) -> void:
+	if recording and capture.should_capture(Time.get_ticks_msec()) \
+			and not _capturing_frame:
+		capture.mark_captured()
+		_capture_record_frame()
+	_update_record_indicator()
 	if preview_playing:
 		_advance_preview(delta)
 	if Input.is_action_just_pressed("ui_right"):
@@ -152,10 +165,64 @@ func _on_physics_changed() -> void:
 	_record("set_physics", _physics_data())
 
 
+## 記録中の画面を1枚撮る。UI（パネル/バー/ヒント）は一瞬隠して写り込ませない。
+func _capture_record_frame() -> void:
+	_capturing_frame = true
+	var panel_was := panel.visible
+	panel.visible = false
+	record_bar.visible = false
+	burger_button.visible = false
+	status_label.visible = false
+	await get_tree().process_frame
+	await RenderingServer.frame_post_draw
+	var img := get_viewport().get_texture().get_image()
+	if img.get_width() > 720:
+		img.resize(720, int(float(img.get_height()) * 720.0 / img.get_width()),
+			Image.INTERPOLATE_BILINEAR)
+	capture.add_frame(img)
+	panel.visible = panel_was
+	record_bar.visible = true
+	burger_button.visible = true
+	status_label.visible = not panel_was
+	_capturing_frame = false
+
+
+func _update_record_indicator() -> void:
+	if record_indicator == null:
+		return
+	if recording:
+		record_indicator.text = "● 記録中 %.1f秒 / %dフレーム" % [
+			capture.elapsed_sec(Time.get_ticks_msec()), capture.frame_count()]
+	elif capture.has_segment():
+		record_indicator.text = "記録済み %.1f秒 / %dフレーム（GIF・PNGに出せます）" % [
+			capture.segment_duration_sec(), capture.frame_count()]
+	else:
+		record_indicator.text = "未記録（●記録開始→描く・回す→■記録終了）"
+
+
+func _refresh_segment_buttons() -> void:
+	var ready := capture.has_segment()
+	if gif_segment_button:
+		gif_segment_button.disabled = not ready
+	if png_segment_button:
+		png_segment_button.disabled = not ready
+	if discard_button:
+		discard_button.disabled = not ready
+	_update_record_indicator()
+
+
+func _discard_segment() -> void:
+	capture.discard()
+	_refresh_segment_buttons()
+	_set_status("記録した分を破棄しました。●記録開始で撮り直せます")
+
+
 func _toggle_recording() -> void:
 	if recording:
 		recording = false
-		record_button.text = "記録開始"
+		capture.stop(Time.get_ticks_msec())
+		record_button.text = "● 記録開始"
+		_refresh_segment_buttons()
 		DirAccess.make_dir_recursive_absolute(RokuroPack.RECORDINGS_DIR)
 		var path := RokuroPack.RECORDINGS_DIR + \
 			"/timeline_%d.json" % int(Time.get_unix_time_from_system())
@@ -163,18 +230,20 @@ func _toggle_recording() -> void:
 		if f:
 			f.store_string(JSON.stringify(timeline.to_dict(), "  "))
 			f.close()
-		_set_status("記録終了: %dイベント、%.1f秒。保存先 %s" % [
-			timeline.events.size(), timeline.duration(), path])
+		_set_status("記録終了: %.1f秒 / %dフレーム。GIF出力・PNGタイムラプスタブから書き出せます（記録JSON: %s）" % [
+			capture.segment_duration_sec(), capture.frame_count(), path])
 	else:
 		timeline.clear()
 		recording = true
 		record_start_msec = Time.get_ticks_msec()
+		capture.start(record_start_msec, 10.0)
+		_refresh_segment_buttons()
 		_record("init", {"shape": canvas.shape, "physics": _physics_data(),
 			"disk_color": RokuroTimeline.color_to_json(canvas.disk_color),
 			"edge_color": RokuroTimeline.color_to_json(canvas.edge_color),
 			"disk_image": disk_image_asset})
-		record_button.text = "記録終了"
-		_set_status("記録中…描く・回す・セリフ・背景・音楽がタイムラインに入ります")
+		record_button.text = "■ 記録終了"
+		_set_status("●記録中…盤面に描く・回す動きを撮っています。終わったら■記録終了")
 
 
 func _export_pack(path: String) -> void:
@@ -347,6 +416,7 @@ func _build_panel() -> void:
 	# バーガーボタンで開閉するオーバーレイパネル。固定サイドバーにしない。
 	# 狭い画面（スマホ）では最初から隠して盤面を大きく取る。
 	var burger := Button.new()
+	burger_button = burger
 	burger.text = "☰"
 	burger.position = Vector2(10, 10)
 	burger.custom_minimum_size = Vector2(40, 40)
@@ -354,6 +424,30 @@ func _build_panel() -> void:
 	burger.z_index = 60
 	burger.pressed.connect(func() -> void: _set_panel_visible(not panel.visible))
 	add_child(burger)
+
+	# 常時見える記録バー: ●記録開始→描く・回す→■記録終了→GIF/PNG。
+	record_bar = HBoxContainer.new()
+	record_bar.set_anchors_preset(Control.PRESET_TOP_RIGHT)
+	record_bar.offset_left = -560
+	record_bar.offset_right = -10
+	record_bar.offset_top = 10
+	record_bar.offset_bottom = 50
+	record_bar.z_index = 60
+	add_child(record_bar)
+	record_button = Button.new()
+	record_button.text = "● 記録開始"
+	record_button.custom_minimum_size = Vector2(130, 40)
+	record_button.pressed.connect(_toggle_recording)
+	record_bar.add_child(record_button)
+	discard_button = Button.new()
+	discard_button.text = "破棄して撮り直す"
+	discard_button.custom_minimum_size = Vector2(150, 40)
+	discard_button.disabled = true
+	discard_button.pressed.connect(_discard_segment)
+	record_bar.add_child(discard_button)
+	record_indicator = Label.new()
+	record_indicator.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	record_bar.add_child(record_indicator)
 
 	panel = PanelContainer.new()
 	panel.position = Vector2(10, 58)
@@ -390,7 +484,10 @@ func _build_panel() -> void:
 	title_edit = _add_line_edit(box, "題名")
 	author_edit = _add_line_edit(box, "作者名")
 	_add_heading(box, "記録と配布")
-	record_button = _add_button(box, "記録開始", _toggle_recording)
+	var rec_note := Label.new()
+	rec_note.text = "記録は画面右上の「●記録開始」→描く・回す→「■記録終了」。その間の動きがGIF・連番PNGになります。"
+	rec_note.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	box.add_child(rec_note)
 	_add_button(box, "パックを保存（user://packs）", func() -> void:
 		_export_pack(RokuroPack.default_pack_path(
 			title_edit.text if title_edit.text != "" else "rokuro-pack")))
@@ -410,7 +507,7 @@ func _build_panel() -> void:
 	box = tab_gif
 	_add_heading(box, "GIF出力")
 	var gif_note := Label.new()
-	gif_note.text = "手順: ①幅を選ぶ ②下の「GIF書き出しを実行」を押す ③保存ダイアログで保存先とファイル名を決めて「保存」を押した時点で書き出しが始まります。キャンセルすると保存されません。完了するとこのタブに保存先・フレーム数・容量が表示されます。"
+	gif_note.text = "手順: ①画面右上「●記録開始」→盤面に描く・回す→「■記録終了」 ②幅を選ぶ ③「記録した分をGIF書き出し」を押して保存先とファイル名を決めると、その記録区間がGIFになります。キャンセルすると保存されません。"
 	gif_note.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	box.add_child(gif_note)
 	var gif_width_select := OptionButton.new()
@@ -418,10 +515,14 @@ func _build_panel() -> void:
 		gif_width_select.add_item(label)
 	gif_width_select.selected = 1
 	box.add_child(gif_width_select)
-	_add_button(box, "GIF書き出しを実行（保存先とファイル名を選ぶ）", func() -> void:
+	gif_segment_button = _add_button(box, "記録した分をGIF書き出し（保存先とファイル名を選ぶ）", func() -> void:
+		_pick_export_file("*.gif ; GIF画像", "rokuro.gif", func(path: String) -> void:
+			_export_recorded_gif([320, 480, 720][gif_width_select.selected], path)))
+	gif_segment_button.disabled = true
+	_add_button(box, "（副）タイムライン全体をGIF書き出し（保存先とファイル名を選ぶ）", func() -> void:
 		_pick_export_file("*.gif ; GIF画像", "rokuro.gif", func(path: String) -> void:
 			_export_gif_editor([320, 480, 720][gif_width_select.selected], path)))
-	_add_button(box, "GIF書き出しを実行（user://packsへ即保存）", func() -> void:
+	_add_button(box, "（副）タイムライン全体をGIF書き出し（user://packsへ即保存）", func() -> void:
 		DirAccess.make_dir_recursive_absolute(RokuroPack.DEFAULT_DIR)
 		_export_gif_editor([320, 480, 720][gif_width_select.selected],
 			RokuroPack.DEFAULT_DIR + "/rokuro_%d.gif" % int(Time.get_unix_time_from_system())))
@@ -434,7 +535,7 @@ func _build_panel() -> void:
 	box = tab_png
 	_add_heading(box, "PNGタイムラプス出力")
 	var png_note := Label.new()
-	png_note.text = "手順: ①fpsとファイル名の頭（接頭辞）を決める ②下の「連番PNG書き出しを実行」を押す ③保存先フォルダを選んだ時点で書き出しが始まります。キャンセルすると保存されません。ファイル名は 接頭辞_0000.png の形です。完了するとこのタブに保存先・枚数・容量が表示されます。"
+	png_note.text = "手順: ①画面右上「●記録開始」→描く・回す→「■記録終了」 ②接頭辞を決める ③「記録した分を連番PNG書き出し」で保存先フォルダを選ぶと、その記録区間が 接頭辞_0000.png … になります。fpsは下の（副）全体書き出し用です。"
 	png_note.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	box.add_child(png_note)
 	var png_fps_spin := _add_spin(box, "フレーム間隔 (fps)", 15.0, 30.0)
@@ -442,10 +543,14 @@ func _build_panel() -> void:
 	png_fps_spin.step = 1.0
 	var png_prefix_edit := _add_line_edit(box, "ファイル名の接頭辞（例: frame）")
 	png_prefix_edit.text = "frame"
-	_add_button(box, "連番PNG書き出しを実行（保存先フォルダを選ぶ）", func() -> void:
+	png_segment_button = _add_button(box, "記録した分を連番PNG書き出し（保存先フォルダを選ぶ）", func() -> void:
+		_pick_export_dir(func(dir: String) -> void:
+			_export_recorded_png(dir, png_prefix_edit.text)))
+	png_segment_button.disabled = true
+	_add_button(box, "（副）タイムライン全体を連番PNG書き出し（保存先フォルダを選ぶ）", func() -> void:
 		_pick_export_dir(func(dir: String) -> void:
 			_export_png_timelapse(png_fps_spin.value, dir, png_prefix_edit.text)))
-	_add_button(box, "連番PNG書き出しを実行（user://へ即保存）", func() -> void:
+	_add_button(box, "（副）タイムライン全体を連番PNG書き出し（user://へ即保存）", func() -> void:
 		_export_png_timelapse(png_fps_spin.value,
 			"user://frames_%d" % int(Time.get_unix_time_from_system()),
 			png_prefix_edit.text))
@@ -788,6 +893,52 @@ func _capture_frames(fps: float) -> Array:
 	return frames
 
 
+## 記録開始〜終了で撮ったフレームをそのままGIFへ。
+func _export_recorded_gif(target_width: int, path: String) -> void:
+	if not capture.has_segment():
+		_set_status("GIF出力: 先に●記録開始→■記録終了で記録してください")
+		return
+	var frames: Array = []
+	for src in capture.frames:
+		var img: Image = src.duplicate()
+		if img.get_width() != target_width:
+			img.resize(target_width,
+				int(float(img.get_height()) * target_width / img.get_width()),
+				Image.INTERPOLATE_BILINEAR)
+		frames.append(img)
+	var bytes := GifEncoder.encode(frames, capture.delay_cs(), true)
+	var f := FileAccess.open(path, FileAccess.WRITE)
+	if f:
+		f.store_buffer(bytes)
+		f.close()
+		var msg := "記録した分のGIF書き出し完了: %dフレーム、%.1fKB -> %s" % [
+			frames.size(), bytes.size() / 1024.0, path]
+		_set_status(msg)
+		if gif_result_label:
+			gif_result_label.text = msg
+	else:
+		_set_status("GIF書き出し失敗: " + path)
+
+
+## 記録開始〜終了で撮ったフレームを連番PNGへ。
+func _export_recorded_png(dir: String, prefix: String = "frame") -> void:
+	if not capture.has_segment():
+		_set_status("PNGタイムラプス: 先に●記録開始→■記録終了で記録してください")
+		return
+	var safe_prefix := RokuroPack.sanitize_filename(prefix) if prefix.strip_edges() != "" else "frame"
+	DirAccess.make_dir_recursive_absolute(dir)
+	var total_bytes := 0
+	for i in range(capture.frames.size()):
+		var path := "%s/%s_%04d.png" % [dir, safe_prefix, i]
+		capture.frames[i].save_png(path)
+		total_bytes += FileAccess.get_file_as_bytes(path).size()
+	var msg := "記録した分の連番PNG書き出し完了: %d枚、%.1fKB -> %s/%s_0000.png 〜" % [
+		capture.frames.size(), total_bytes / 1024.0, dir, safe_prefix]
+	_set_status(msg)
+	if png_result_label:
+		png_result_label.text = msg
+
+
 func _export_gif_editor(target_width: int, path: String) -> void:
 	if timeline.duration() <= 0.0:
 		_set_status("GIF出力: 先に記録するかタイムラインを読み込んでください")
@@ -847,7 +998,7 @@ func _toggle_preview() -> void:
 		_rebuild_preview(0.0)
 		if not recording:
 			recording = true
-			record_button.text = "記録終了"
+			record_button.text = "■ 記録終了"
 		_set_status("プレビュー中。描く・スクラッチするとその時刻に追記されます")
 	else:
 		canvas.auto_step = true
@@ -1010,7 +1161,7 @@ func _show_help() -> void:
 	label.text = """描く: 左ドラッグ（指1本）
 回す: 右ドラッグで掴んで回す／盤面の縁を擦るとスクラッチ／ホイール・←→キーで勢い
 設定: ☰でパネル開閉。盤面・ペン・回転・物語・演奏・プラグイン・配布・GIF出力・PNGタイムラプスのタブに分かれています
-記録: 配布タブ「記録開始」→描く・回す・セリフ・音楽がタイムラインに入ります
+記録: 画面右上「●記録開始」→描く・回す→「■記録終了」。その間の動きを撮り、GIF出力/PNGタイムラプスタブの「記録した分を書き出し」で保存します（破棄して撮り直すも可）。タイムライン全体の書き出しは各タブの（副）です
 編集: 演奏タブ「タイムライン画面へ」。帯クリックで選択して右の欄で時刻・内容を編集、ドラッグで範囲編集、ホイール/スクロールバーで横移動、Ctrl+ホイールでズーム、Ctrl+ZでUndo
 開く: 演奏タブ「タイムラインを開く」で .rokuro / 記録JSON を読み込み（既定フォルダ user://packs）
 プラグイン: プラグインタブで部品の有効/無効を設定（保存されパックにも入ります）
