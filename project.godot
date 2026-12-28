@@ -16,6 +16,10 @@ run/main_scene="res://scenes/main_menu.tscn"
 config/features=PackedStringArray("4.4", "GL Compatibility")
 config/icon="res://icon.svg"
 
+[autoload]
+
+FontSetup="*res://core/font_setup.gd"
+
 [display]
 
 window/size/viewport_width=1280
@@ -31,4 +35,5 @@ renderer/rendering_method.mobile="gl_compatibility"
 
 [gui]
 
+theme/custom="res://assets/theme/main_theme.tres"
 theme/custom_font="res://assets/fonts/NotoSansJP-Regular.ttf"
