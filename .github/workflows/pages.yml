@@ -1,0 +1,82 @@
+# GitHub Pages 公開用ワークフロー雛形（未有効化）
+#
+# 使い方:
+#   rokuroArt リポジトリ直下にプロジェクトがある状態で、
+#   このファイルを .github/workflows/pages.yml へコピーし、
+#   Settings → Pages → Source を「GitHub Actions」にする。
+#   手順と関門は docs/github-pages.md。
+#
+# やること:
+#   Godot 4.3 と書き出しテンプレートを取得し、Web Editor（編集機能だけ）を
+#   書き出して、LP（web-lp/index.html）をトップ、エディタを /app/ に置いて公開する。
+#   スレッドなし書き出しなので COOP/COEP ヘッダは不要。
+
+name: Deploy rokuroArt editor to GitHub Pages
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+env:
+  GODOT_VERSION: 4.3-stable
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Download Godot
+        run: |
+          curl -sL -o godot.zip "https://github.com/godotengine/godot/releases/download/${GODOT_VERSION}/Godot_v${GODOT_VERSION}_linux.x86_64.zip"
+          unzip -q godot.zip
+          chmod +x "Godot_v${GODOT_VERSION}_linux.x86_64"
+          echo "GODOT=$PWD/Godot_v${GODOT_VERSION}_linux.x86_64" >> "$GITHUB_ENV"
+
+      - name: Download export templates
+        run: |
+          curl -sL -o templates.tpz "https://github.com/godotengine/godot/releases/download/${GODOT_VERSION}/Godot_v${GODOT_VERSION}_export_templates.tpz"
+          mkdir -p ~/.local/share/godot/export_templates/4.3.stable
+          unzip -q templates.tpz -d templates_extract
+          # tpz の中身は templates/ 配下に入っている
+          cp -r templates_extract/templates/* ~/.local/share/godot/export_templates/4.3.stable/
+
+      - name: Import project
+        run: '"$GODOT" --headless --path . --import'
+
+      - name: Export Web Editor
+        run: |
+          mkdir -p build/web-editor
+          "$GODOT" --headless --path . --export-release "Web Editor" build/web-editor/index.html
+          ls -la build/web-editor
+
+      - name: Assemble site (LP at /, editor at /app/)
+        run: |
+          mkdir -p build/site/app
+          cp web-lp/index.html build/site/index.html
+          cp -r build/web-editor/* build/site/app/
+
+      - uses: actions/configure-pages@v5
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: build/site
+
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v4
