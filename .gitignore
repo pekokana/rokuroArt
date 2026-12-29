@@ -1,5 +1,36 @@
+# rokuroArt .gitignore（Godot 4.4 / GDScript）
+# 管理対象の考え方は docs/git-management.md を参照。
+#
+# 【コミットするもの（ここに書かない）】
+#   *.uid            … スクリプト/シェーダの恒久ID。Godot公式が
+#                      「バージョン管理にコミットすること」と明記。
+#                      ファイルをGodot外で移動するときは .uid も一緒に動かす。
+#   *.import         … インポート設定（圧縮・フィルタ・UID等）のメタデータ。
+#                      公式が「必ずコミットすること」と明記。
+#                      以前ここに *.import があったのは誤りなので外した。
+#   export_presets.cfg … 分離設計（Editor/Player/All-in-one）の一部。
+#                      Godot 4.1以降、秘密情報は .godot/export_credentials.cfg
+#                      側に分かれるためコミットしてよい。
+#   project.godot / *.tscn / *.tres / *.gd / 素材（画像・フォント等）
+
+# --- Godot が自動生成するキャッシュ・生成物 ---
 .godot/
-*.import
-# export_presets.cfg は分離設計の一部なのでコミットする（以前は除外していた）
+*.translation
+/android/
+.mono/
+mono_crash.*.json
+
+# --- 書き出し成果物（export_presets.cfg の出力先 build/ を含む） ---
 build/
+*.pck
+
+# --- Python ツール（tools/ 配下の補助スクリプト用） ---
 __pycache__/
+*.py[cod]
+
+# --- OS・エディタの個人ファイル ---
+.DS_Store
+Thumbs.db
+*:Zone.Identifier
+.vscode/
+*~
