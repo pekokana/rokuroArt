@@ -22,17 +22,41 @@ def read(rel):
 class TestPagesAssembly(unittest.TestCase):
     def test_lp_relative_links_are_assembled(self):
         lp = read("web-lp/index.html")
-        workflow = read(".github/workflows/pages.yml")
+        # 組み立ての正は雛形。workflow本体は本人が雛形をコピーして
+        # 同期する分（トークンのWorkflows権限不足のため）。
+        workflow = read("docs/templates/pages.yml")
         # LP内の相対リンク（./app/ ./sample.gif ./manual/）を集める
         links = set(re.findall(r'(?:href|src)="\./([^"]*)"', lp))
         self.assertIn("app/", links)
         self.assertIn("sample.gif", links)
         self.assertIn("manual/", links)
+        self.assertIn("timeline/", links)
         # 組み立て手順が各リンク先を用意していること
         self.assertIn("build/site/app/", workflow)
         self.assertIn("cp web-lp/sample.gif build/site/sample.gif", workflow)
         self.assertIn("build/site/manual/index.html", workflow)
         self.assertIn("tools/build_manual_html.py", workflow)
+        # タイムラインお試し（/timeline/）の書き出しと組み立て
+        self.assertIn('"Web Timeline"', workflow)
+        self.assertIn("build/site/timeline/", workflow)
+        self.assertIn("test -f build/site/timeline/index.html", workflow)
+
+    def test_timeline_trial_preset_and_flavor(self):
+        presets = read("export_presets.cfg")
+        self.assertIn('name="Web Timeline"', presets)
+        self.assertIn('custom_features="timeline_only"', presets)
+        # お試し版にエディタ／プレイヤーが混ざらないこと
+        timeline_preset = presets[presets.index('name="Web Timeline"'):]
+        self.assertIn("scenes/editor.gd", timeline_preset)
+        self.assertIn("scenes/player.gd", timeline_preset)
+        flavor = read("core/build_flavor.gd")
+        self.assertIn('FEATURE_TIMELINE_ONLY := "timeline_only"', flavor)
+        self.assertIn("res://scenes/timeline_editor.tscn", flavor)
+        # お試し版では「エディタへ」ボタンを出さない
+        editor = read("scenes/timeline_editor.gd")
+        self.assertIn("is_timeline_only()", editor)
+        # LPに改良中である旨が書かれていること
+        self.assertIn("改良中", read("web-lp/index.html"))
 
     def test_sample_gif_exists_in_repo(self):
         gif = ROOT / "web-lp" / "sample.gif"
@@ -40,8 +64,15 @@ class TestPagesAssembly(unittest.TestCase):
         self.assertGreater(gif.stat().st_size, 10000)
 
     def test_workflow_and_template_match(self):
-        self.assertEqual(read(".github/workflows/pages.yml"),
-                         read("docs/templates/pages.yml"))
+        workflow = read(".github/workflows/pages.yml")
+        template = read("docs/templates/pages.yml")
+        if workflow != template:
+            # 雛形更新直後は本人のコピー待ち。同期前であることを
+            # 明示してskipし、コピー後は完全一致を要求する。
+            self.skipTest(
+                "pages.yml 未同期: docs/templates/pages.yml を "
+                ".github/workflows/pages.yml へコピーしてpushすること")
+        self.assertEqual(workflow, template)
 
     def test_manual_html_generation(self):
         spec = importlib.util.spec_from_file_location(

@@ -13,6 +13,7 @@ Vol.04 物語編 / 未投稿。旧note-rokuroart-separation-web.md の
 
 - 紹介ページ: https://pekokana.github.io/rokuroArt/
 - エディタ（ブラウザ版）: https://pekokana.github.io/rokuroArt/app/
+- タイムライン編集（改良中・お試し）: https://pekokana.github.io/rokuroArt/timeline/
 
 今回は、公開にあたって「作る側」と「見る側」を分けた話です。
 

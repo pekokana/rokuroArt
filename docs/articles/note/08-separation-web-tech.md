@@ -11,6 +11,7 @@ Vol.08 技術編 / 未投稿。旧qiita-rokuroart-separation-web.md をnote向�
 
 - トップ（紹介ページ）: https://pekokana.github.io/rokuroArt/
 - エディタ（ブラウザ版）: https://pekokana.github.io/rokuroArt/app/
+- タイムライン編集（改良中・お試し）: https://pekokana.github.io/rokuroArt/timeline/
 
 ## 分離の設計
 

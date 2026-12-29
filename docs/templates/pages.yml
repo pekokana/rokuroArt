@@ -7,8 +7,10 @@
 #   手順と関門は docs/github-pages.md。
 #
 # やること:
-#   Godot 4.3 と書き出しテンプレートを取得し、Web Editor（編集機能だけ）を
-#   書き出して、LP（web-lp/index.html）をトップ、エディタを /app/ に置いて公開する。
+#   Godot 4.3 と書き出しテンプレートを取得し、Web Editor（編集機能だけ）と
+#   Web Timeline（タイムライン編集だけ・改良中のお試し）を書き出して、
+#   LP（web-lp/index.html）をトップ、エディタを /app/、
+#   タイムラインお試しを /timeline/ に置いて公開する。
 #   スレッドなし書き出しなので COOP/COEP ヘッダは不要。
 
 name: Deploy rokuroArt editor to GitHub Pages
@@ -60,9 +62,15 @@ jobs:
           "$GODOT" --headless --path . --export-release "Web Editor" build/web-editor/index.html
           ls -la build/web-editor
 
-      - name: Assemble site (LP at /, editor at /app/, manual at /manual/)
+      - name: Export Web Timeline (trial)
         run: |
-          mkdir -p build/site/app build/site/manual
+          mkdir -p build/web-timeline
+          "$GODOT" --headless --path . --export-release "Web Timeline" build/web-timeline/index.html
+          ls -la build/web-timeline
+
+      - name: Assemble site (LP at /, editor at /app/, timeline trial at /timeline/, manual at /manual/)
+        run: |
+          mkdir -p build/site/app build/site/timeline build/site/manual
           cp web-lp/index.html build/site/index.html
           # LPが参照する作例GIF。コピー漏れで alt 文字だけ表示されていた。
           cp web-lp/sample.gif build/site/sample.gif
@@ -70,11 +78,14 @@ jobs:
           # 生成しないと LP の ./manual/ リンクが404になる。
           python3 tools/build_manual_html.py docs/manual.md build/site/manual/index.html
           cp -r build/web-editor/* build/site/app/
+          # タイムライン編集のお試し（改良中）。LPからリンクする。
+          cp -r build/web-timeline/* build/site/timeline/
           # 公開成果物の中身をログへ残す（リンク切れの早期発見用）。
           find build/site -maxdepth 2 -type f | sort
           test -f build/site/sample.gif
           test -f build/site/manual/index.html
           test -f build/site/app/index.html
+          test -f build/site/timeline/index.html
 
       - uses: actions/configure-pages@v5
       - uses: actions/upload-pages-artifact@v3

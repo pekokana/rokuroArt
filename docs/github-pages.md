@@ -1,6 +1,7 @@
 # GitHub Pages 公開手順（編集機能だけ・準備済み）
 
-対象は **Web Editor（編集機能だけ）**。入口は LP、エディタは `/app/`。
+対象は **Web Editor（編集機能だけ）** と **Web Timeline（タイムライン編集だけ・改良中のお試し）**。
+入口は LP、エディタは `/app/`、タイムラインお試しは `/timeline/`。
 設計は [separation-and-web.md](separation-and-web.md)。
 
 > **関門**: 公開は会社の許可範囲確認が済んでから。
@@ -22,7 +23,9 @@
 | gh-pages ブランチへ手動配置 | まず1回だけ試す | 書き出し結果（数十MB）をブランチにコミットする。履歴が太る |
 
 推奨は Actions。Godot 本体と書き出しテンプレートを CI で取得して
-`Web Editor` プリセットを書き出し、LP と合わせて Pages へ出す。
+`Web Editor` と `Web Timeline` プリセットを書き出し、LP と合わせて
+Pages へ出す。タイムラインは改良中のため LP では「お試し」と明記し、
+ユーザーの反応を見ながら育てる。
 雛形は未有効化のまま `docs/templates/pages.yml` に置いてある。
 
 ## 公開手順（Actions 方式・本人がやる分）
@@ -52,6 +55,7 @@ Godot 4.3 本体と書き出しテンプレート（Editor → Manage Export Tem
 godot --headless --path . --import
 godot --headless --path . --export-release "Web Editor" build/web-editor/index.html
 godot --headless --path . --export-release "Web Player" build/web-player/index.html
+godot --headless --path . --export-release "Web Timeline" build/web-timeline/index.html
 
 # ローカル確認（file:// では wasm が動かないので HTTP で見る）
 python3 -m http.server 8000 --directory build/web-editor
@@ -81,6 +85,7 @@ python3 -m http.server 8000 --directory build/site
 | `/sample.gif` | 作例GIF | `web-lp/sample.gif` |
 | `/manual/` | 使い方マニュアル | `docs/manual.md` から `tools/build_manual_html.py` で生成 |
 | `/app/` | エディタ（Web Editor書き出し） | Godot書き出し結果 |
+| `/timeline/` | タイムライン編集お試し（Web Timeline書き出し、改良中） | Godot書き出し結果 |
 
 ## スマホ表示のスケール（2026-12-29）
 
@@ -100,6 +105,12 @@ CSSサイズ（Webでは `window.innerWidth/innerHeight`）を見て、
 伸縮し（固定 280x640 を廃止）、パネル内のボタン類は
 高さ44px以上にそろえた。スマホ実機での見た目・操作感は
 未確認（計算とテストまで）。
+
+`core/font_setup.gd` は autoload なので、タイムライン画面
+（`/timeline/`）にも同じスケール調整が効く。タイムライン側は
+レイアウトが `get_viewport_rect()` 追随で、ボタン高さも40pxに
+そろえた。ただし帯編集は横幅を使う画面なので、スマホ縦では
+横スクロール・ズーム併用が前提になる。
 
 ## 実測（2026-12-26、Godot 4.3 headless）
 

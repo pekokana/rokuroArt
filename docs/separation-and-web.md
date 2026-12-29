@@ -47,6 +47,8 @@ Godot の書き出しプリセットには「起動シーンの差し替え」�
    `export_presets.cfg` の各プリセットに `custom_features` を付ける。
    - `Web Editor` → `editor_only`
    - `Web Player` → `player_only`
+   - `Web Timeline` → `timeline_only`（タイムライン編集だけ。
+     改良中のお試し公開用で、Pages の `/timeline/` に置く）
    - `Web All-in-one` → なし（開発確認用）
 2. **起動時に直行し、無い画面への導線を隠す**
    `core/build_flavor.gd`（`RokuroBuild`）がフィーチャを判定する。
@@ -55,6 +57,9 @@ Godot の書き出しプリセットには「起動シーンの差し替え」�
    - `scenes/editor.gd`: editor_only では「プレイヤーへ」「メニューへ戻る」を出さない。
    - `scenes/player.gd`: player_only では「エディタへ」「メニューへ」を出さない。
    - `scenes/timeline_editor.gd`: editor_only では「メニューへ」を出さない。
+     timeline_only では「エディタへ」「メニューへ」を出さず、
+     タイトルと見本ステータスに「改良中・お試し」と明記する。
+     作品が無いときは見本タイムラインで帯編集を試せる。
 3. **ファイル除外で実際に軽くする**
    プリセットの `exclude_filter` で、相手側の画面・docs・tests・
    GUT・LP をパック（.pck）から外す。導線を隠すだけの見せかけ分離ではなく、

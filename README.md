@@ -65,7 +65,8 @@ Godot 4.2+ / GDScript。
 ロードマップは [docs/extensions-roadmap.md](docs/extensions-roadmap.md)。
 エディタ／プレイヤーの分離設計とWeb書き出しは
 [docs/separation-and-web.md](docs/separation-and-web.md)、
-GitHub Pages 公開手順（編集機能だけ・LP＋`/app/`）は
+GitHub Pages 公開手順（編集機能だけ・LP＋`/app/`、
+タイムライン編集お試し `/timeline/`）は
 [docs/github-pages.md](docs/github-pages.md)。
 将来はアーティストの有料配布やマーケット販売も想定しています（未実装）。
 

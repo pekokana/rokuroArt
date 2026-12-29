@@ -102,12 +102,17 @@ func _load_demo() -> void:
 	timeline.add("scratch_end", 6.5, {"angle": 0.4, "velocity": 3.0})
 	timeline.add("dialogue_show", 7.5, {"text": "ミラ「動き出した！」"})
 	timeline.add("dialogue_hide", 10.0, {})
-	_set_status("見本を表示中。「タイムラインを開く」かエディタから来ると作品を編集できます")
+	if RokuroBuild.is_timeline_only():
+		# お試し公開（/timeline/）ではエディタが無いので案内を変える。
+		_set_status("見本を表示中（改良中のお試し）。帯を触って編集を試せます。「タイムラインを開く」で .rokuro / JSON も開けます")
+	else:
+		_set_status("見本を表示中。「タイムラインを開く」かエディタから来ると作品を編集できます")
 
 
 func _build_ui() -> void:
 	var title := Label.new()
-	title.text = "タイムライン編集"
+	title.text = "タイムライン編集（改良中・お試し）" \
+		if RokuroBuild.is_timeline_only() else "タイムライン編集"
 	title.position = Vector2(16, 10)
 	title.add_theme_font_size_override("font_size", 22)
 	add_child(title)
@@ -131,10 +136,12 @@ func _build_ui() -> void:
 			str(manifest.get("title", "rokuro-pack")))))
 	_button(transport, "書き出し(場所を選ぶ)", func() -> void:
 		_pick_file(PackedStringArray(["*.rokuro ; ロクロパック"]), _export_pack, true))
-	_button(transport, "エディタへ", func() -> void:
-		_store_session()
-		get_tree().change_scene_to_file("res://scenes/editor.tscn"))
-	# editor_only ではメニューが無い（起動直行）ので出さない。
+	# timeline_only（お試し公開）ではエディタ画面が含まれないので出さない。
+	if not RokuroBuild.is_timeline_only():
+		_button(transport, "エディタへ", func() -> void:
+			_store_session()
+			get_tree().change_scene_to_file("res://scenes/editor.tscn"))
+	# editor_only / timeline_only ではメニューが無い（起動直行）ので出さない。
 	if RokuroBuild.is_all_in_one():
 		_button(transport, "メニューへ", func() -> void:
 			_store_session()
@@ -177,7 +184,8 @@ func _build_ui() -> void:
 func _button(parent: Container, text: String, callback: Callable) -> Button:
 	var button := Button.new()
 	button.text = text
-	button.custom_minimum_size = Vector2(0, 34)
+	# スマホでも押せる高さ（表示スケール調整と合わせて約36px相当）。
+	button.custom_minimum_size = Vector2(0, 40)
 	button.pressed.connect(callback)
 	parent.add_child(button)
 	return button

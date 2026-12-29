@@ -1,7 +1,8 @@
 extends Control
 
 ## 入口。エディタ（作る）とプレイヤー（見る）を分ける。
-## 分離書き出し（editor_only / player_only）ではメニューを出さず直行する。
+## 分離書き出し（editor_only / player_only / timeline_only）では
+## メニューを出さず直行する。
 ## メニューが見えるのは全部入り（開発・確認用）だけ。
 
 
