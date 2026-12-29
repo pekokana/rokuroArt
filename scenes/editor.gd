@@ -68,6 +68,7 @@ func _ready() -> void:
 	add_child(canvas)
 	_center_canvas()
 	get_viewport().size_changed.connect(_center_canvas)
+	get_viewport().size_changed.connect(_layout_panel)
 	canvas.stroke_finished.connect(_on_stroke_finished)
 	canvas.spin_impulse_applied.connect(_on_spin_impulse)
 	canvas.scratch_began.connect(func(angle: float) -> void:
@@ -354,6 +355,19 @@ func _set_status(text: String) -> void:
 	status_label.visible = true
 
 
+## 設定パネルを画面サイズへ合わせる。
+## 固定 280x640 だとスマホ縦（論理幅 約433）では狭く、
+## スマホ横（論理高 約460）では下へはみ出す。
+func _layout_panel() -> void:
+	if panel == null:
+		return
+	var vp := get_viewport_rect().size
+	panel.position = Vector2(10, 58)
+	panel.size = Vector2(
+		clampf(vp.x * 0.86, 260.0, 340.0),
+		clampf(vp.y - 68.0, 300.0, 640.0))
+
+
 func _set_panel_visible(on: bool) -> void:
 	panel.visible = on
 	# FB1: パネル表示中は下部の操作ヒントを隠す（重なって見づらいため）。
@@ -447,12 +461,12 @@ func _build_panel() -> void:
 	add_child(record_bar)
 	record_button = Button.new()
 	record_button.text = "● 記録開始"
-	record_button.custom_minimum_size = Vector2(130, 40)
+	record_button.custom_minimum_size = Vector2(130, 44)
 	record_button.pressed.connect(_toggle_recording)
 	record_bar.add_child(record_button)
 	discard_button = Button.new()
 	discard_button.text = "破棄して撮り直す"
-	discard_button.custom_minimum_size = Vector2(150, 40)
+	discard_button.custom_minimum_size = Vector2(150, 44)
 	discard_button.disabled = true
 	discard_button.pressed.connect(_discard_segment)
 	record_bar.add_child(discard_button)
@@ -467,9 +481,15 @@ func _build_panel() -> void:
 	record_bar.add_child(record_indicator)
 
 	panel = PanelContainer.new()
-	panel.position = Vector2(10, 58)
-	panel.size = Vector2(280, 640)
+	_layout_panel()
+	# スマホ縦（論理幅 約433）では最初から隠して盤面を大きく取る。
 	panel.visible = get_viewport_rect().size.x >= 700.0
+	# パネル内の文字は少し大きめに（スマホでも読める下限）。
+	var panel_theme := Theme.new()
+	for cls in ["Button", "Label", "LineEdit", "OptionButton",
+			"SpinBox", "CheckBox", "TabBar"]:
+		panel_theme.set_font_size("font_size", cls, 17)
+	panel.theme = panel_theme
 	var panel_style := StyleBoxFlat.new()
 	panel_style.bg_color = Color(0.09, 0.09, 0.13, 1.0)
 	panel_style.border_color = Color(0.9, 0.5, 0.13, 1.0)
@@ -800,8 +820,24 @@ func _build_panel() -> void:
 	status_bg.set_content_margin_all(8)
 	status_label.add_theme_stylebox_override("normal", status_bg)
 	add_child(status_label)
+	_apply_touch_sizes(panel)
 	_apply_plugin_settings()
 	_set_panel_visible(panel.visible)
+
+## パネル内の操作部品を指で押せる高さへそろえる。
+## ボタン類44px以上、スライダー36px以上（論理ピクセル）。
+func _apply_touch_sizes(node: Node) -> void:
+	for child in node.get_children():
+		if child is BaseButton or child is LineEdit or child is SpinBox:
+			var control := child as Control
+			control.custom_minimum_size.y = maxf(
+				control.custom_minimum_size.y, 44.0)
+		elif child is HSlider:
+			var slider := child as Control
+			slider.custom_minimum_size.y = maxf(
+				slider.custom_minimum_size.y, 36.0)
+		_apply_touch_sizes(child)
+
 
 func _add_heading(box: VBoxContainer, text: String) -> void:
 	var label := Label.new()
@@ -834,8 +870,8 @@ func _add_slider(box: VBoxContainer, label_text: String, min_v: float, max_v: fl
 func _add_button(parent: Container, text: String, callback: Callable) -> Button:
 	var button := Button.new()
 	button.text = text
-	# 指で押せるが大きすぎない統一サイズ
-	button.custom_minimum_size = Vector2(0, 34)
+	# 指で押せる統一サイズ
+	button.custom_minimum_size = Vector2(0, 44)
 	button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	button.pressed.connect(callback)
 	parent.add_child(button)
@@ -1180,7 +1216,10 @@ func _show_help() -> void:
 	dialog.ok_button_text = "閉じる"
 	var label := Label.new()
 	label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	label.custom_minimum_size = Vector2(560, 420)
+	# スマホ縦でも画面からはみ出さない幅・高さにする。
+	var vp := get_viewport_rect().size
+	label.custom_minimum_size = Vector2(
+		minf(560.0, vp.x - 48.0), minf(420.0, vp.y - 160.0))
 	label.text = """描く: 左ドラッグ（指1本）
 回す: 右ドラッグで掴んで回す／盤面の縁を擦るとスクラッチ／ホイール・←→キーで勢い
 設定: ☰でパネル開閉。盤面・ペン・回転・物語・演奏・プラグイン・配布・GIF出力・PNGタイムラプスのタブに分かれています

@@ -61,11 +61,45 @@ python3 -m http.server 8000 --directory build/web-editor
 LP と合わせた形で見るなら、公開物と同じ並びを作る。
 
 ```bash
-mkdir -p build/site/app
+mkdir -p build/site/app build/site/manual
 cp web-lp/index.html build/site/
+cp web-lp/sample.gif build/site/
+python3 tools/build_manual_html.py docs/manual.md build/site/manual/index.html
 cp -r build/web-editor/* build/site/app/
 python3 -m http.server 8000 --directory build/site
 ```
+
+公開成果物の並びは次のとおり。LP が参照するものは全部ここに入れる
+（2026-12-29、`sample.gif` のコピー漏れで作例が alt 文字だけ表示され、
+`./manual/` が無く404になっていた。組み立て手順は
+`.github/workflows/pages.yml` と雛形 `docs/templates/pages.yml` の両方にあり、
+`tests/test_site_assets.py` がリンク先の組み立て漏れを検知する）。
+
+| 公開パス | 中身 | 元 |
+|---|---|---|
+| `/` | LP | `web-lp/index.html` |
+| `/sample.gif` | 作例GIF | `web-lp/sample.gif` |
+| `/manual/` | 使い方マニュアル | `docs/manual.md` から `tools/build_manual_html.py` で生成 |
+| `/app/` | エディタ（Web Editor書き出し） | Godot書き出し結果 |
+
+## スマホ表示のスケール（2026-12-29）
+
+基準解像度 1280x760 のままスマホ縦画面（CSS幅 約390px）へ
+`canvas_items` + `expand` で縮小すると倍率は約0.30になり、
+☰ボタン48pxが約15px、文字が約5pxまで潰れて設定バーが
+読めなかった（解像度の高さではなく、基準幅に対して
+画面幅が小さいことが原因）。
+
+対策として `core/font_setup.gd`（autoload）が実画面の
+CSSサイズ（Webでは `window.innerWidth/innerHeight`）を見て、
+小さい画面では `content_scale_size`（論理画面の基準）を
+縦横比に合わせて小さくする。スマホ縦 390x844 では基準
+433x938・倍率約0.90で、☰は約43px、パネル文字17pxは
+約15pxになる。デスクトップ（900x600以上）は従来どおり
+1280x760。設定パネル自体も画面幅・高さに合わせて
+伸縮し（固定 280x640 を廃止）、パネル内のボタン類は
+高さ44px以上にそろえた。スマホ実機での見た目・操作感は
+未確認（計算とテストまで）。
 
 ## 実測（2026-12-26、Godot 4.3 headless）
 
