@@ -60,11 +60,21 @@ jobs:
           "$GODOT" --headless --path . --export-release "Web Editor" build/web-editor/index.html
           ls -la build/web-editor
 
-      - name: Assemble site (LP at /, editor at /app/)
+      - name: Assemble site (LP at /, editor at /app/, manual at /manual/)
         run: |
-          mkdir -p build/site/app
+          mkdir -p build/site/app build/site/manual
           cp web-lp/index.html build/site/index.html
+          # LPが参照する作例GIF。コピー漏れで alt 文字だけ表示されていた。
+          cp web-lp/sample.gif build/site/sample.gif
+          # 使い方マニュアルは docs/manual.md（正本）から生成する。
+          # 生成しないと LP の ./manual/ リンクが404になる。
+          python3 tools/build_manual_html.py docs/manual.md build/site/manual/index.html
           cp -r build/web-editor/* build/site/app/
+          # 公開成果物の中身をログへ残す（リンク切れの早期発見用）。
+          find build/site -maxdepth 2 -type f | sort
+          test -f build/site/sample.gif
+          test -f build/site/manual/index.html
+          test -f build/site/app/index.html
 
       - uses: actions/configure-pages@v5
       - uses: actions/upload-pages-artifact@v3
